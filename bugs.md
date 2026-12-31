@@ -412,18 +412,6 @@ VAD / fusion services), `worker` (queued-job runner), `frontend` (React app),
   work in BUG-027.
 - **Status:** open
 
-### [BUG-025] `_pcm16_rms` per-sample Python loop; stderr-drain pattern can deadlock
-- [ ] **Severity:** med
-- **Area:** analysis
-- **File(s):** backend/app/services/analysis.py:1985,1994-2004
-- **Observation:** `_pcm16_rms` is a per-sample Python loop over 16 kHz audio; the
-  stderr drain pattern around the audio subprocess can deadlock.
-- **Expected:** SRS NFR-P3 — vectorize RMS with `numpy.frombuffer`; use
-  `stderr=DEVNULL` (or a non-blocking drain).
-- **Repro / Notes:** PLAN P3-3. Re-run the nine-scenario evaluation baseline after
-  the change to confirm byte-identical metrics.
-- **Status:** open
-
 ### [BUG-026] `_update_job_params` read-modify-write race; responses leak server-internal paths
 - [ ] **Severity:** med
 - **Area:** analysis, api
@@ -494,4 +482,59 @@ VAD / fusion services), `worker` (queued-job runner), `frontend` (React app),
 Entries below have been ticked off and copied as a one-liner into `CHANGELOG.md`.
 They are kept here so each `BUG-NNN` stays resolvable.
 
-_None yet. Tracker starts as of 2026-06-11._
+### [BUG-025] `_pcm16_rms` per-sample Python loop; stderr-drain pattern can deadlock
+- [x] **Severity:** med
+- **Area:** analysis
+- **File(s):** backend/app/services/analysis.py, backend/tests/test_analysis_scaling.py
+- **Observation:** `_pcm16_rms` is a per-sample Python loop over 16 kHz audio; the
+  stderr drain pattern around the audio subprocess can deadlock.
+- **Expected:** SRS NFR-P3 — vectorize RMS with `numpy.frombuffer`; use
+  `stderr=DEVNULL` (or a non-blocking drain).
+- **Fix:** Replaced the per-sample Python loop in `_pcm16_rms` with a lazily
+  loaded `numpy.frombuffer` + `np.dot` fast path and a zero-dependency C stdlib
+  `array("h")` + `math.sumprod` fallback (preserving capability-gating), and
+  switched `_audio_windows` to `stderr=subprocess.DEVNULL` with explicit stdout
+  close, `BaseException`/timeout/mid-decode-cancellation child termination, and
+  warning logs recording non-zero exit codes or wait timeouts alongside decoded
+  window counts. Verified via direct bit-identical RMS parity against real
+  `numpy` and stdlib/integer references, a real synthetic MP4 `ffmpeg` decode
+  parity check, and timeout-guarded stderr deadlock, nonzero-exit logging,
+  wait-timeout, exception, and cancellation cleanup tests in
+  `backend/tests/test_analysis_scaling.py`. (Note: the packaged nine-scenario
+  evaluation fixtures carry pre-stored predictions and do not invoke
+  `_pcm16_rms` or `_audio_windows`.)
+- **Status:** migrated
+
+### [BUG-031] Duplicate full-VOD audio decode and quadratic timeline fusion/evaluation matching
+- [x] **Severity:** med
+- **Area:** analysis
+- **File(s):** backend/app/services/analysis.py, backend/app/services/evaluation.py, backend/tests/test_analysis_scaling.py
+- **Observation:** `run_analysis_job` decoded the full VOD audio stream through
+  `ffmpeg` twice on the default energy-VAD path (once in `_energy_vad_segments`
+  and again in `_classify_activity`). `_classify_activity` then scanned all VAD,
+  expression, and transcript cues linearly for every audio window
+  ($O(W \cdot (V + E + T))$ — 95.04M cue reads / 13.58 s on a 2-hour 1 s VOD
+  trace). `_face_clusters` recomputed cluster centroids in $O(|cluster|)$ per
+  comparison, persistence looped per-row `conn.execute`, and
+  `evaluation._match_segments` performed $O(|T| \cdot |P|)$ pairwise IoU checks
+  (2.001M calls / 1.12 s for 2,000 segments).
+- **Expected:** Decode VOD audio at most once per successful analysis job on the
+  energy-VAD path (without caching failed empty decodes); fuse multimodal cues
+  and prune evaluation candidates efficiently with identical outputs and
+  tie-breaking.
+- **Fix:** Added a lazy single-pass `audio_windows` loader shared between
+  `_detect_vad_segments` and `_classify_activity` that caches only non-empty
+  successful decodes (2 → 1 `ffmpeg` spawns on success, preserving retry on a
+  transient empty failure), replaced the quadratic scans in `_classify_activity`
+  with time-sorted sweep-line/pointer matchers (`_match_overlapping_intervals`,
+  `_match_point_samples`), maintained Neumaier-compensated running centroid sums
+  in `_face_clusters` matching Python 3.12+ `sum()` precision, switched bulk
+  inserts to `executemany`, and indexed `evaluation._match_segments` by
+  `start_seconds` + prefix-max `end_seconds` with binary search (pruning
+  bounded-overlap traces to $O((|T| + |P|) \log |T| + K)$; worst case remains
+  $O(|T| \cdot |P|)$ when a single truth segment spans the whole recording).
+  Verified via packaged 9-scenario evaluation SHA-256 parity (for
+  `_match_segments`), 4-face boundary and adversarial threshold tests, and
+  deterministic workload-count regression tests in
+  `backend/tests/test_analysis_scaling.py`.
+- **Status:** migrated

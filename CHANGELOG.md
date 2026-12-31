@@ -19,6 +19,8 @@ sections under each release/date heading.
 ### Changed
 
 ### Fixed
+- **BUG-025:** Vectorized `_pcm16_rms` (`numpy.frombuffer` fast path with zero-dependency `array("h")` + `math.sumprod` fallback), fixed `_audio_windows` subprocess stderr deadlock (`stderr=subprocess.DEVNULL`), added non-zero exit / wait-timeout logging with window counts, and ensured child termination on exception, timeout, and mid-decode cancellation (`backend/app/services/analysis.py`).
+- **BUG-031:** Eliminated duplicate full-VOD `ffmpeg` audio decode in `run_analysis_job` (caching only non-empty successful decodes), replaced $O(W \cdot (V + E + T))$ multimodal timeline fusion scans with time-sorted sweep-line matchers, added Neumaier-compensated $O(1)$ running centroids in `_face_clusters` + `executemany` bulk inserts, and indexed `evaluation._match_segments` with `start_seconds`/prefix-max `end_seconds` binary search for bounded-overlap workloads (`backend/app/services/analysis.py`, `backend/app/services/evaluation.py`).
 
 ### Removed
 

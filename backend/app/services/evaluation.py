@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 import json
 import uuid
 from importlib import resources
@@ -170,17 +171,66 @@ def _match_segments(
     *,
     min_iou: float = 0.5,
 ) -> tuple[list[tuple[dict[str, Any], dict[str, Any]]], list[float]]:
+    if not truth or not pred:
+        return [], []
     available = set(range(len(truth)))
     matches: list[tuple[dict[str, Any], dict[str, Any]]] = []
     errors: list[float] = []
-    for prediction in sorted(pred, key=lambda item: item.get("confidence", 0.0), reverse=True):
-        best_index = None
+    ordered_pred = sorted(pred, key=lambda item: item.get("confidence", 0.0), reverse=True)
+
+    if min_iou <= 0.0:
+        for prediction in ordered_pred:
+            best_index = None
+            best_iou = 0.0
+            for index in sorted(available):
+                score = _iou_seconds(truth[index], prediction)
+                if score > best_iou:
+                    best_iou = score
+                    best_index = index
+            if best_index is not None and best_iou >= min_iou:
+                actual = truth[best_index]
+                available.remove(best_index)
+                matches.append((actual, prediction))
+                errors.append(abs(actual["start_seconds"] - prediction["start_seconds"]))
+                errors.append(abs(actual["end_seconds"] - prediction["end_seconds"]))
+        return matches, errors
+
+    # Index truth segments by start_seconds with a monotonic prefix-max end_seconds
+    # so each prediction only evaluates candidates that can have positive overlap
+    # (note: worst case remains O(|T|*|P|) if a single truth segment spans the entire recording).
+    indexed_truth = sorted(
+        ((item["start_seconds"], idx, item["end_seconds"]) for idx, item in enumerate(truth)),
+        key=lambda entry: (entry[0], entry[1]),
+    )
+    starts = [entry[0] for entry in indexed_truth]
+    sorted_indices = [entry[1] for entry in indexed_truth]
+    prefix_max_end: list[float] = []
+    running_max = float("-inf")
+    for _start, _idx, end in indexed_truth:
+        if end > running_max:
+            running_max = end
+        prefix_max_end.append(running_max)
+
+    for prediction in ordered_pred:
+        p_start = prediction["start_seconds"]
+        p_end = prediction["end_seconds"]
+        right = bisect_left(starts, p_end)
+        left = bisect_right(prefix_max_end, p_start, 0, right)
+        best_index: int | None = None
         best_iou = 0.0
-        for index in available:
-            score = _iou_seconds(truth[index], prediction)
-            if score > best_iou:
+        for pos in range(left, right):
+            orig_idx = sorted_indices[pos]
+            if orig_idx not in available:
+                continue
+            candidate = truth[orig_idx]
+            if candidate["end_seconds"] <= p_start:
+                continue
+            score = _iou_seconds(candidate, prediction)
+            if score > best_iou or (
+                score == best_iou and score > 0.0 and (best_index is None or orig_idx < best_index)
+            ):
                 best_iou = score
-                best_index = index
+                best_index = orig_idx
         if best_index is not None and best_iou >= min_iou:
             actual = truth[best_index]
             available.remove(best_index)

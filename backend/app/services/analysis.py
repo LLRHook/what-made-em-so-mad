@@ -1,15 +1,20 @@
 from __future__ import annotations
 
+from array import array
+from collections.abc import Callable, Sequence
 import json
+import logging
 import math
 import shutil
 import sqlite3
 import subprocess
+import sys
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from app import __version__
 from app.core.config import get_settings
@@ -42,6 +47,10 @@ MIN_EVENT_SECONDS = 1.0
 FACE_SAMPLE_COUNT = 24
 FACE_SAMPLE_MAX_SECONDS = 180.0
 PROFILE_WINDOW_SECONDS = {"fast": 5.0, "balanced": 2.5, "best": 1.0}
+_AUDIO_WAIT_TIMEOUT_SECONDS = 10.0
+_AUDIO_CANCEL_CHECK_INTERVAL_SECONDS = 0.25
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -208,8 +217,28 @@ def run_analysis_job(job_id: str, *, raise_on_failure: bool = False) -> Analysis
         _insert_presence_segments(job_id, video, streamer_profile)
         _raise_if_cancelled(job_id)
 
+        cached_audio_windows: list[AudioWindow] | None = None
+
+        def load_audio_windows() -> list[AudioWindow]:
+            nonlocal cached_audio_windows
+            if cached_audio_windows is None:
+                windows = _audio_windows(
+                    Path(video["local_path"]),
+                    _duration(video),
+                    window_seconds=window_seconds,
+                    check_cancelled=lambda: _raise_if_cancelled(job_id),
+                )
+                if windows:
+                    cached_audio_windows = windows
+                return windows
+            return cached_audio_windows
+
         _update_job_progress(job_id, stage="detecting_speech", percent=45.0)
-        vad_segments = _detect_vad_segments(video, window_seconds=window_seconds)
+        vad_segments = _detect_vad_segments(
+            video,
+            window_seconds=window_seconds,
+            audio_windows_loader=load_audio_windows,
+        )
         _insert_vad_segments(job_id, vad_segments)
         _raise_if_cancelled(job_id)
 
@@ -230,6 +259,7 @@ def run_analysis_job(job_id: str, *, raise_on_failure: bool = False) -> Analysis
             transcription_enabled=transcription_enabled,
             vad_segments=vad_segments,
             expression_features=expression_features,
+            audio_windows=load_audio_windows(),
         )
         _raise_if_cancelled(job_id)
         _insert_activity_events(job_id, events)
@@ -998,22 +1028,39 @@ def _best_face_cluster(detections: list[dict[str, Any]]) -> list[dict[str, Any]]
     return clusters[0] if clusters else None
 
 
+def _neumaier_add(total: float, comp: float, value: float) -> tuple[float, float]:
+    """Neumaier compensated float addition matching Python 3.12+ sum() accuracy."""
+    t = total + value
+    if abs(total) >= abs(value):
+        comp += (total - t) + value
+    else:
+        comp += (value - t) + total
+    return t, comp
+
+
 def _face_clusters(detections: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     clusters: list[list[dict[str, Any]]] = []
+    cluster_sums: list[list[float]] = []
     for detection in detections:
         center_x = (detection["x"] + detection["width"] / 2.0) / max(1, detection["frame_width"])
         center_y = (detection["y"] + detection["height"] / 2.0) / max(1, detection["frame_height"])
-        matched: list[dict[str, Any]] | None = None
-        for cluster in clusters:
-            avg_x = sum((d["x"] + d["width"] / 2.0) / max(1, d["frame_width"]) for d in cluster) / len(cluster)
-            avg_y = sum((d["y"] + d["height"] / 2.0) / max(1, d["frame_height"]) for d in cluster) / len(cluster)
+        matched_index: int | None = None
+        for idx, cluster in enumerate(clusters):
+            count = len(cluster)
+            sums = cluster_sums[idx]
+            avg_x = (sums[0] + sums[1]) / count
+            avg_y = (sums[2] + sums[3]) / count
             if abs(center_x - avg_x) <= 0.18 and abs(center_y - avg_y) <= 0.18:
-                matched = cluster
+                matched_index = idx
                 break
-        if matched is None:
+        if matched_index is None:
             clusters.append([detection])
+            cluster_sums.append([center_x, 0.0, center_y, 0.0])
         else:
-            matched.append(detection)
+            clusters[matched_index].append(detection)
+            sums = cluster_sums[matched_index]
+            sums[0], sums[1] = _neumaier_add(sums[0], sums[1], center_x)
+            sums[2], sums[3] = _neumaier_add(sums[2], sums[3], center_y)
 
     clusters.sort(
         key=lambda c: (
@@ -1579,7 +1626,12 @@ def _merge_presence_windows(windows: list[dict[str, Any]]) -> list[dict[str, Any
     return merged
 
 
-def _detect_vad_segments(video: sqlite3.Row, *, window_seconds: float) -> list[VadInterval]:
+def _detect_vad_segments(
+    video: sqlite3.Row,
+    *,
+    window_seconds: float,
+    audio_windows_loader: Callable[[], list[AudioWindow]] | None = None,
+) -> list[VadInterval]:
     path = Path(video["local_path"])
     duration = _duration(video)
     if not path.exists():
@@ -1587,7 +1639,8 @@ def _detect_vad_segments(video: sqlite3.Row, *, window_seconds: float) -> list[V
     silero = _silero_vad_segments(path, duration)
     if silero:
         return silero
-    return _energy_vad_segments(path, duration, window_seconds=window_seconds)
+    precomputed = audio_windows_loader() if audio_windows_loader is not None else None
+    return _energy_vad_segments(path, duration, window_seconds=window_seconds, audio_windows=precomputed)
 
 
 def _silero_vad_segments(path: Path, duration: float) -> list[VadInterval]:
@@ -1622,8 +1675,14 @@ def _silero_vad_segments(path: Path, duration: float) -> list[VadInterval]:
     return _merge_vad_intervals(segments)
 
 
-def _energy_vad_segments(path: Path, duration: float, *, window_seconds: float) -> list[VadInterval]:
-    windows = _audio_windows(path, duration, window_seconds=window_seconds)
+def _energy_vad_segments(
+    path: Path,
+    duration: float,
+    *,
+    window_seconds: float,
+    audio_windows: list[AudioWindow] | None = None,
+) -> list[VadInterval]:
+    windows = audio_windows if audio_windows is not None else _audio_windows(path, duration, window_seconds=window_seconds)
     if not windows:
         return []
     nonzero = [w.rms for w in windows if w.rms > 0]
@@ -1679,24 +1738,27 @@ def _merge_vad_intervals(intervals: list[VadInterval], *, max_gap_seconds: float
 def _insert_vad_segments(job_id: str, segments: list[VadInterval]) -> None:
     if not segments:
         return
+    rows = [
+        (
+            uuid.uuid4().hex,
+            job_id,
+            segment.start_seconds,
+            segment.end_seconds,
+            segment.speech_probability,
+            segment.source,
+            json.dumps(segment.evidence),
+        )
+        for segment in segments
+    ]
     with connection() as conn:
-        for segment in segments:
-            conn.execute(
-                """
-                INSERT INTO vad_segments
-                  (id, job_id, start_seconds, end_seconds, speech_probability, source, evidence_json)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    uuid.uuid4().hex,
-                    job_id,
-                    segment.start_seconds,
-                    segment.end_seconds,
-                    segment.speech_probability,
-                    segment.source,
-                    json.dumps(segment.evidence),
-                ),
-            )
+        conn.executemany(
+            """
+            INSERT INTO vad_segments
+              (id, job_id, start_seconds, end_seconds, speech_probability, source, evidence_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            rows,
+        )
 
 
 def _extract_expression_features(
@@ -1867,30 +1929,126 @@ def _brow_raise_proxy(eyes: Any, face_height: int) -> float | None:
 def _insert_expression_features(job_id: str, samples: list[ExpressionSample]) -> None:
     if not samples:
         return
+    rows = [
+        (
+            uuid.uuid4().hex,
+            job_id,
+            sample.time_seconds,
+            json.dumps(sample.bbox) if sample.bbox is not None else None,
+            1 if sample.face_visible else 0,
+            sample.mouth_open,
+            sample.smile,
+            sample.brow_raise,
+            sample.squint,
+            json.dumps(sample.head_pose) if sample.head_pose is not None else None,
+            sample.confidence,
+            json.dumps(sample.evidence),
+        )
+        for sample in samples
+    ]
     with connection() as conn:
-        for sample in samples:
-            conn.execute(
-                """
-                INSERT INTO expression_features
-                  (id, job_id, time_seconds, bbox_json, face_visible, mouth_open,
-                   smile, brow_raise, squint, head_pose_json, confidence, evidence_json)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    uuid.uuid4().hex,
-                    job_id,
-                    sample.time_seconds,
-                    json.dumps(sample.bbox) if sample.bbox is not None else None,
-                    1 if sample.face_visible else 0,
-                    sample.mouth_open,
-                    sample.smile,
-                    sample.brow_raise,
-                    sample.squint,
-                    json.dumps(sample.head_pose) if sample.head_pose is not None else None,
-                    sample.confidence,
-                    json.dumps(sample.evidence),
-                ),
-            )
+        conn.executemany(
+            """
+            INSERT INTO expression_features
+              (id, job_id, time_seconds, bbox_json, face_visible, mouth_open,
+               smile, brow_raise, squint, head_pose_json, confidence, evidence_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            rows,
+        )
+
+
+_T = TypeVar("_T")
+_NUMPY_CHECKED = False
+_NUMPY_MODULE: Any = None
+
+
+def _get_numpy() -> Any | None:
+    global _NUMPY_CHECKED, _NUMPY_MODULE
+    if not _NUMPY_CHECKED:
+        try:
+            import numpy as np  # type: ignore  # noqa: PLC0415
+
+            _NUMPY_MODULE = np
+        except Exception:  # noqa: BLE001
+            _NUMPY_MODULE = None
+        _NUMPY_CHECKED = True
+    return _NUMPY_MODULE
+
+
+def _match_overlapping_intervals(
+    windows: Sequence[AudioWindow],
+    items: Sequence[_T],
+    *,
+    get_start: Callable[[_T], float],
+    get_end: Callable[[_T], float],
+) -> list[list[_T]]:
+    """Return items overlapping each window (start < w.end and end > w.start) in original order."""
+    results: list[list[_T]] = [[] for _ in range(len(windows))]
+    if not windows or not items:
+        return results
+
+    indexed_items = sorted(
+        ((idx, float(get_start(item)), float(get_end(item)), item) for idx, item in enumerate(items)),
+        key=lambda entry: (entry[1], entry[0]),
+    )
+    ordered_windows = sorted(
+        ((w_idx, w.start_seconds, w.end_seconds) for w_idx, w in enumerate(windows)),
+        key=lambda entry: (entry[1], entry[2], entry[0]),
+    )
+
+    active: list[tuple[int, float, float, _T]] = []
+    cursor = 0
+    total_items = len(indexed_items)
+    for w_idx, w_start, w_end in ordered_windows:
+        if active:
+            active = [entry for entry in active if entry[2] > w_start]
+        while cursor < total_items and indexed_items[cursor][1] < w_end:
+            entry = indexed_items[cursor]
+            if entry[2] > w_start:
+                active.append(entry)
+            cursor += 1
+        if not active:
+            continue
+        overlapping = [entry for entry in active if entry[1] < w_end]
+        if len(overlapping) > 1:
+            overlapping.sort(key=lambda entry: entry[0])
+        results[w_idx] = [entry[3] for entry in overlapping]
+    return results
+
+
+def _match_point_samples(
+    windows: Sequence[AudioWindow],
+    samples: Sequence[ExpressionSample],
+) -> list[list[ExpressionSample]]:
+    """Return samples with w.start <= sample.time < w.end for each window in original order."""
+    results: list[list[ExpressionSample]] = [[] for _ in range(len(windows))]
+    if not windows or not samples:
+        return results
+
+    indexed = sorted(
+        ((sample.time_seconds, idx, sample) for idx, sample in enumerate(samples)),
+        key=lambda entry: (entry[0], entry[1]),
+    )
+    ordered_windows = sorted(
+        ((w_idx, w.start_seconds, w.end_seconds) for w_idx, w in enumerate(windows)),
+        key=lambda entry: (entry[1], entry[2], entry[0]),
+    )
+
+    left = 0
+    total = len(indexed)
+    for w_idx, w_start, w_end in ordered_windows:
+        while left < total and indexed[left][0] < w_start:
+            left += 1
+        j = left
+        matched: list[tuple[int, ExpressionSample]] = []
+        while j < total and indexed[j][0] < w_end:
+            matched.append((indexed[j][1], indexed[j][2]))
+            j += 1
+        if len(matched) > 1:
+            matched.sort(key=lambda entry: entry[0])
+        results[w_idx] = [entry[1] for entry in matched]
+    return results
 
 
 def _classify_activity(
@@ -1899,13 +2057,18 @@ def _classify_activity(
     *,
     window_seconds: float,
     transcription_enabled: bool,
-    vad_segments: list[VadInterval],
-    expression_features: list[ExpressionSample],
+    vad_segments: Sequence[VadInterval],
+    expression_features: Sequence[ExpressionSample],
+    audio_windows: list[AudioWindow] | None = None,
 ) -> list[LabeledWindow]:
     duration = _duration(video)
-    audio_windows = _audio_windows(Path(video["local_path"]), duration, window_seconds=window_seconds)
+    resolved_audio_windows = (
+        audio_windows
+        if audio_windows is not None
+        else _audio_windows(Path(video["local_path"]), duration, window_seconds=window_seconds)
+    )
     transcripts = _transcript_segments_for_video(video["id"]) if transcription_enabled else []
-    if not audio_windows:
+    if not resolved_audio_windows:
         evidence = _base_evidence(
             streamer_profile=streamer_profile,
             label="focused",
@@ -1915,10 +2078,25 @@ def _classify_activity(
         )
         return [LabeledWindow(0.0, duration, "focused", 0.25, evidence)]
 
-    nonzero = [w.rms for w in audio_windows if w.rms > 0]
+    nonzero = [w.rms for w in resolved_audio_windows if w.rms > 0]
     median = _percentile(nonzero, 50) if nonzero else 0.0
     p75 = _percentile(nonzero, 75) if nonzero else 0.0
     p90 = _percentile(nonzero, 90) if nonzero else 0.0
+
+    matched_vad = _match_overlapping_intervals(
+        resolved_audio_windows,
+        vad_segments,
+        get_start=lambda seg: seg.start_seconds,
+        get_end=lambda seg: seg.end_seconds,
+    )
+    matched_expr = _match_point_samples(resolved_audio_windows, expression_features)
+    matched_transcripts = _match_overlapping_intervals(
+        resolved_audio_windows,
+        transcripts,
+        get_start=lambda row: row["start_seconds"],
+        get_end=lambda row: row["end_seconds"],
+    )
+
     labels = [
         _label_window(
             w,
@@ -1926,16 +2104,24 @@ def _classify_activity(
             p75=p75,
             p90=p90,
             streamer_profile=streamer_profile,
-            transcript_cues=_transcript_cues_for_window(w, transcripts),
-            vad_cues=_vad_cues_for_window(w, vad_segments),
-            expression_cues=_expression_cues_for_window(w, expression_features),
+            transcript_cues=_summarize_transcript_matches(matched_transcripts[idx]),
+            vad_cues=_summarize_vad_overlaps(w, matched_vad[idx]),
+            expression_cues=_summarize_expression_samples(matched_expr[idx]),
         )
-        for w in audio_windows
+        for idx, w in enumerate(resolved_audio_windows)
     ]
     return _merge_labeled_windows(labels)
 
 
-def _audio_windows(path: Path, duration: float, *, window_seconds: float = WINDOW_SECONDS) -> list[AudioWindow]:
+def _audio_windows(
+    path: Path,
+    duration: float,
+    *,
+    window_seconds: float = WINDOW_SECONDS,
+    check_cancelled: Callable[[], None] | None = None,
+    wait_timeout: float | None = None,
+    cancel_check_interval_seconds: float | None = None,
+) -> list[AudioWindow]:
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None or not path.exists():
         return []
@@ -1944,6 +2130,12 @@ def _audio_windows(path: Path, duration: float, *, window_seconds: float = WINDO
     bytes_per_sample = 2
     chunk_seconds = window_seconds
     chunk_bytes = int(sample_rate * bytes_per_sample * chunk_seconds)
+    effective_timeout = _AUDIO_WAIT_TIMEOUT_SECONDS if wait_timeout is None else wait_timeout
+    cancel_interval = (
+        _AUDIO_CANCEL_CHECK_INTERVAL_SECONDS
+        if cancel_check_interval_seconds is None
+        else cancel_check_interval_seconds
+    )
     cmd = [
         ffmpeg,
         "-hide_banner",
@@ -1961,18 +2153,26 @@ def _audio_windows(path: Path, duration: float, *, window_seconds: float = WINDO
         "pipe:1",
     ]
     try:
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     except OSError:
         return []
 
     windows: list[AudioWindow] = []
     assert proc.stdout is not None
+    returncode = 0
+    timed_out = False
+    last_cancel_check = time.monotonic()
     try:
         index = 0
         while True:
             data = proc.stdout.read(chunk_bytes)
             if not data:
                 break
+            if check_cancelled is not None:
+                now = time.monotonic()
+                if cancel_interval <= 0.0 or (now - last_cancel_check) >= cancel_interval:
+                    last_cancel_check = now
+                    check_cancelled()
             if len(data) % bytes_per_sample:
                 data = data[:-1]
             rms = _pcm16_rms(data)
@@ -1981,13 +2181,33 @@ def _audio_windows(path: Path, duration: float, *, window_seconds: float = WINDO
             if end - start >= MIN_EVENT_SECONDS:
                 windows.append(AudioWindow(start, end, rms))
             index += 1
+    except BaseException:
+        proc.kill()
+        raise
     finally:
-        stderr = proc.stderr.read() if proc.stderr is not None else b""
-        returncode = proc.wait(timeout=10)
+        proc.stdout.close()
+        try:
+            returncode = proc.wait(timeout=effective_timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            proc.kill()
+            returncode = proc.wait(timeout=5)
+            logger.warning(
+                "ffmpeg audio decode wait timed out after %.2fs for %s (%d windows decoded); terminated child",
+                effective_timeout,
+                path,
+                len(windows),
+            )
 
-    if returncode != 0 and not windows:
-        _ = stderr
-        return []
+    if not timed_out and returncode != 0:
+        logger.warning(
+            "ffmpeg audio decode exited with code %d for %s (%d windows decoded)",
+            returncode,
+            path,
+            len(windows),
+        )
+        if not windows:
+            return []
     return windows
 
 
@@ -1997,14 +2217,21 @@ def _pcm16_rms(data: bytes) -> float:
     count = len(data) // 2
     if count == 0:
         return 0.0
-    total = 0
-    for i in range(0, len(data), 2):
-        sample = int.from_bytes(data[i : i + 2], byteorder="little", signed=True)
-        total += sample * sample
+    usable = data if len(data) == count * 2 else memoryview(data)[: count * 2]
+    np = _get_numpy()
+    if np is not None:
+        samples = np.frombuffer(usable, dtype="<i2").astype(np.float64, copy=False)
+        mean_sq = float(np.dot(samples, samples)) / count
+        return math.sqrt(mean_sq) / 32768.0
+    samples_arr = array("h")
+    samples_arr.frombytes(usable)
+    if sys.byteorder != "little":
+        samples_arr.byteswap()
+    total = math.sumprod(samples_arr, samples_arr)
     return math.sqrt(total / count) / 32768.0
 
 
-def _vad_cues_for_window(window: AudioWindow, segments: list[VadInterval]) -> dict[str, Any]:
+def _summarize_vad_overlaps(window: AudioWindow, segments: Sequence[VadInterval]) -> dict[str, Any]:
     overlaps: list[tuple[VadInterval, float]] = []
     for segment in segments:
         overlap = max(0.0, min(window.end_seconds, segment.end_seconds) - max(window.start_seconds, segment.start_seconds))
@@ -2023,8 +2250,11 @@ def _vad_cues_for_window(window: AudioWindow, segments: list[VadInterval]) -> di
     }
 
 
-def _expression_cues_for_window(window: AudioWindow, samples: list[ExpressionSample]) -> dict[str, Any]:
-    matching = [sample for sample in samples if window.start_seconds <= sample.time_seconds < window.end_seconds]
+def _vad_cues_for_window(window: AudioWindow, segments: Sequence[VadInterval]) -> dict[str, Any]:
+    return _summarize_vad_overlaps(window, segments)
+
+
+def _summarize_expression_samples(matching: Sequence[ExpressionSample]) -> dict[str, Any]:
     if not matching:
         return {"face_visible": False, "available": False}
     visible = [sample for sample in matching if sample.face_visible]
@@ -2042,6 +2272,11 @@ def _expression_cues_for_window(window: AudioWindow, samples: list[ExpressionSam
         "mouth_open": round(max(mouth_values), 3) if mouth_values else None,
         "squint": round(max(squint_values), 3) if squint_values else None,
     }
+
+
+def _expression_cues_for_window(window: AudioWindow, samples: Sequence[ExpressionSample]) -> dict[str, Any]:
+    matching = [sample for sample in samples if window.start_seconds <= sample.time_seconds < window.end_seconds]
+    return _summarize_expression_samples(matching)
 
 
 def _label_window(
@@ -2298,12 +2533,7 @@ def _transcript_segments_for_video(video_id: str) -> list[sqlite3.Row]:
         ).fetchall()
 
 
-def _transcript_cues_for_window(window: AudioWindow, transcripts: list[sqlite3.Row]) -> dict[str, Any]:
-    matching = [
-        row
-        for row in transcripts
-        if row["start_seconds"] < window.end_seconds and row["end_seconds"] > window.start_seconds
-    ]
+def _summarize_transcript_matches(matching: Sequence[Any]) -> dict[str, Any]:
     text = " ".join(row["text"] for row in matching).strip()
     lowered = text.lower()
     label = "talking" if text else None
@@ -2315,26 +2545,40 @@ def _transcript_cues_for_window(window: AudioWindow, transcripts: list[sqlite3.R
     return {"text": text or None, "label": label}
 
 
+def _transcript_cues_for_window(window: AudioWindow, transcripts: Sequence[Any]) -> dict[str, Any]:
+    matching = [
+        row
+        for row in transcripts
+        if row["start_seconds"] < window.end_seconds and row["end_seconds"] > window.start_seconds
+    ]
+    return _summarize_transcript_matches(matching)
+
+
 def _insert_activity_events(job_id: str, events: list[LabeledWindow]) -> None:
+    if not events:
+        return
+    rows = [
+        (
+            uuid.uuid4().hex,
+            job_id,
+            event.start_seconds,
+            event.end_seconds,
+            event.label,
+            event.confidence,
+            json.dumps(event.evidence),
+        )
+        for event in events
+    ]
     with connection() as conn:
-        for event in events:
-            conn.execute(
-                """
-                INSERT INTO activity_events
-                  (id, job_id, start_seconds, end_seconds, label, confidence,
-                   source, evidence_json)
-                VALUES (?, ?, ?, ?, ?, ?, 'fusion', ?)
-                """,
-                (
-                    uuid.uuid4().hex,
-                    job_id,
-                    event.start_seconds,
-                    event.end_seconds,
-                    event.label,
-                    event.confidence,
-                    json.dumps(event.evidence),
-                ),
-            )
+        conn.executemany(
+            """
+            INSERT INTO activity_events
+              (id, job_id, start_seconds, end_seconds, label, confidence,
+               source, evidence_json)
+            VALUES (?, ?, ?, ?, ?, ?, 'fusion', ?)
+            """,
+            rows,
+        )
 
 
 def _duration(video: sqlite3.Row) -> float:
