@@ -114,3 +114,29 @@ describe("Player markers", () => {
     expect(read).not.toHaveBeenCalled();
   });
 });
+
+
+describe("clip boundaries and padding", () => {
+  it("permits the final frame but rejects a range beyond the source", () => {
+    expect(validateRange(4, 5, 5)).toBeNull();
+    expect(validateRange(4, 5.001, 5)).toMatch(/past end/);
+  });
+
+  it.each([
+    ["Start", ""],
+    ["End", ""],
+    ["Pre-roll", ""],
+    ["Post-roll", ""],
+    ["Pre-roll", "-0.01"],
+    ["Post-roll", "-1"],
+  ])("rejects %s with value '%s' without silently substituting zero", (field, value) => {
+    const submit = vi.fn();
+    render(<ClipRangeForm onSubmit={submit} />);
+    const input = screen.getByLabelText(field + " (seconds)");
+    fireEvent.change(input, { target: { value } });
+    if (!value) expect(input).toHaveValue(null);
+    fireEvent.click(screen.getByRole("button", { name: "Export clip" }));
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(submit).not.toHaveBeenCalled();
+  });
+});

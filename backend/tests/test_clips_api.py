@@ -1,11 +1,18 @@
 from __future__ import annotations
 
 import io
+import json
+import subprocess
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from app.core.errors import ValidationFailedError
+from app.db.database import connection
+from app.services import clips
+from app.services.ffmpeg import run_ffmpeg
 from app.services.ffprobe import ProbedMetadata
 
 
@@ -193,3 +200,126 @@ def test_suggested_clips_and_batch_export(client, imported_video_id, monkeypatch
 def test_get_unknown_clip(client) -> None:
     res = client.get("/api/clips/no-such")
     assert res.status_code == 404
+
+
+
+@pytest.fixture
+def export_draft(client, imported_video_id, monkeypatch):
+    monkeypatch.setattr("app.api.clips.has_ffmpeg", lambda: True)
+    monkeypatch.setattr(clips, "ffmpeg_binary", lambda **kwargs: "ffmpeg")
+
+    def create():
+        res = client.post(
+            "/api/clips",
+            json={"video_id": imported_video_id, "start_seconds": 4, "end_seconds": 6},
+        )
+        assert res.is_success
+        return res.json()["id"]
+
+    return create
+
+
+def _export(clip_id):
+    return clips.export_clip(clip_id, pre_roll_seconds=0, post_roll_seconds=0, mode="re_encode")
+
+
+def test_timeout_is_local_to_a_single_clip_and_the_row_can_retry(client, export_draft, monkeypatch):
+    ids = [export_draft() for _ in range(3)]
+    attempts = []
+
+    def runner(cmd, **options):
+        destination = Path(cmd[-1])
+        attempts.append(destination)
+        if len(attempts) == 2:
+            destination.write_bytes(b"unfinished")
+            raise subprocess.TimeoutExpired(cmd, options["timeout"])
+        destination.write_bytes(b"finished")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(clips, "run_ffmpeg", lambda cmd: run_ffmpeg(cmd, runner=runner))
+    result = client.post("/api/clips/batch-export", json={"clip_ids": ids})
+    assert result.status_code == 200, result.text
+    body = result.json()
+    rows = body["clips"]
+    assert [item["id"] for item in rows] == ids
+    assert [item["status"] for item in rows] == ["exported", "failed", "exported"]
+    assert "timed out" in rows[1]["error_message"]
+    assert not rows[1]["output_url"]
+    assert not any(path.exists() for path in attempts)
+    manifest = json.loads(Path(body["manifest_path"]).read_text(encoding="utf-8"))
+    assert [entry["status"] for entry in manifest["clips"]] == ["exported", "failed", "exported"]
+    saved = _export(ids[1])
+    assert saved.status == "exported" and saved.error_message is None
+    assert client.get(saved.output_url).content == b"finished"
+
+
+@pytest.mark.parametrize("age", [None, 901])
+def test_recover_interrupted_exports_from_old_and_new_databases(export_draft, monkeypatch, age):
+    clip_id = export_draft()
+    stamp = None if age is None else time.time_ns() - age * 1_000_000_000
+    with connection() as conn:
+        conn.execute("UPDATE clips SET status='exporting', export_started_ns=? WHERE id=?", (stamp, clip_id))
+    monkeypatch.setattr(clips, "run_ffmpeg", lambda cmd: Path(cmd[-1]).write_bytes(b"recovered"))
+    saved = _export(clip_id)
+    assert saved.status == "exported"
+    assert Path(saved.output_path).read_bytes() == b"recovered"
+    with connection() as conn:
+        assert conn.execute("SELECT export_started_ns FROM clips WHERE id=?", (clip_id,)).fetchone()[0] is None
+
+
+def test_in_flight_export_rejects_duplicate_and_delete_without_blocking_rename(export_draft, monkeypatch):
+    clip_id = export_draft()
+
+    def during(cmd):
+        with pytest.raises(ValidationFailedError, match="already exporting"):
+            _export(clip_id)
+        with pytest.raises(ValidationFailedError, match="finish"):
+            clips.delete_clip(clip_id)
+        clips.update_clip(clip_id, title="Later title")
+        Path(cmd[-1]).write_bytes(b"only")
+
+    monkeypatch.setattr(clips, "run_ffmpeg", during)
+    saved = _export(clip_id)
+    assert saved.title == "Later title"
+    assert saved.status == "exported"
+    with pytest.raises(ValidationFailedError, match="cannot be re-exported"):
+        _export(clip_id)
+
+
+@pytest.mark.parametrize("late_failure", [False, True])
+def test_late_attempt_cannot_publish_over_a_new_result(export_draft, monkeypatch, late_failure):
+    from app.core.errors import FFmpegExecutionError
+
+    clip_id = export_draft()
+    paths = []
+
+    def supersede(cmd):
+        output = Path(cmd[-1])
+        paths.append(output)
+        output.write_bytes(b"old")
+        with connection() as conn:
+            conn.execute("UPDATE clips SET export_started_ns=1 WHERE id=?", (clip_id,))
+        monkeypatch.setattr(clips, "run_ffmpeg", lambda cmd: Path(cmd[-1]).write_bytes(b"new"))
+        assert _export(clip_id).status == "exported"
+        if late_failure:
+            raise FFmpegExecutionError("old failure")
+
+    monkeypatch.setattr(clips, "run_ffmpeg", supersede)
+    with pytest.raises(FFmpegExecutionError if late_failure else ValidationFailedError):
+        _export(clip_id)
+    saved = clips.get_clip(clip_id)
+    assert saved.status == "exported" and saved.error_message is None
+    assert Path(saved.output_path).read_bytes() == b"new"
+    assert not paths[0].exists()
+
+
+def test_failed_output_publish_can_retry(export_draft, monkeypatch):
+    from app.core.errors import FFmpegExecutionError
+
+    clip_id = export_draft()
+    monkeypatch.setattr(clips, "run_ffmpeg", lambda cmd: None)
+    with pytest.raises(FFmpegExecutionError):
+        _export(clip_id)
+    assert clips.get_clip(clip_id).status == "failed"
+    monkeypatch.setattr(clips, "run_ffmpeg", lambda cmd: Path(cmd[-1]).write_bytes(b"new"))
+    assert _export(clip_id).status == "exported"

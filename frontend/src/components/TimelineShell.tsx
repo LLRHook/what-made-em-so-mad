@@ -7,6 +7,9 @@ type Props = PlaybackProps & {
   timeline: TimelineResponse | null;
   onUseRange?: (start: number, end: number) => void;
   busy?: boolean;
+  analyzing?: boolean;
+  timelineError?: string | null;
+  onRefresh?: () => void;
   onReanalyze: () => void;
   onSeek?: (seconds: number) => void;
 };
@@ -192,7 +195,7 @@ const EventRow = memo(function EventRow({
 });
 
 export function TimelineShell({
-  video, timeline, currentTime, playerRef, onReanalyze, onSeek, onUseRange, busy,
+  video, timeline, currentTime, playerRef, onReanalyze, onSeek, onUseRange, busy, analyzing, timelineError, onRefresh,
 }: Props) {
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [hiddenLabels, setHiddenLabels] = useState<Set<string>>(new Set());
@@ -246,10 +249,29 @@ export function TimelineShell({
     <section aria-labelledby="timeline-heading" className="timeline-shell">
       <div className="timeline-head">
         <h2 id="timeline-heading">Timeline</h2>
-        <button type="button" onClick={onReanalyze}>
-          Re-run analysis
-        </button>
+        <div className="timeline-commands">
+          {onRefresh && (
+            <button type="button" onClick={onRefresh} disabled={analyzing || busy}>Refresh timeline</button>
+          )}
+          <button type="button" onClick={onReanalyze} disabled={analyzing || busy}>
+            Re-run analysis
+          </button>
+        </div>
       </div>
+      {analyzing && <p className="note" role="status">Updating timeline…</p>}
+      {timelineError && <p className="error" role="alert">{timelineError}</p>}
+      {!timeline && !analyzing && !timelineError && (
+        <p className="note">No analysis yet. Run analysis to create a timeline.</p>
+      )}
+      {timeline && !analyzing && !timelineError && (
+        timeline.job.status === "queued" || timeline.job.status === "running"
+          ? <p className="note" role="status">Analysis {timeline.job.status}. Refresh the timeline to check again.</p>
+          : timeline.job.status !== "complete" && (
+            <p className="error" role="alert">
+              Analysis {timeline.job.status}. {timeline.job.error_message || "Run analysis to try again."}
+            </p>
+          )
+      )}
       <p className="meta">{formatVideoMeta(video)}</p>
       <Playhead key={video.id} currentTime={currentTime} playerRef={playerRef} duration={duration} />
       {video.thumbnails.length > 0 ? (
@@ -363,9 +385,7 @@ export function TimelineShell({
             {profileLabel}.
           </p>
         </div>
-      ) : (
-        <p className="note">Analyzing timeline...</p>
-      )}
+      ) : null}
     </section>
   );
 }

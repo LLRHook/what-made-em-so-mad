@@ -1,14 +1,17 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { ApiCallError, api } from "../api/client";
 
 export function ImportPage() {
+  const active = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hint, setHint] = useState<string | null>(null);
   const navigate = useNavigate();
 
   async function handleFile(file: File) {
+    if (active.current) return;
+    active.current = true;
     setBusy(true);
     setError(null);
     setHint(null);
@@ -25,6 +28,7 @@ export function ImportPage() {
         setError("Upload failed");
       }
     } finally {
+      active.current = false;
       setBusy(false);
     }
   }
@@ -51,6 +55,7 @@ export function ImportPage() {
           disabled={busy}
           onChange={(e) => {
             const file = e.target.files?.[0];
+            e.target.value = "";
             if (file) void handleFile(file);
           }}
         />

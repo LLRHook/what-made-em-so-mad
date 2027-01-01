@@ -15,6 +15,7 @@ sections under each release/date heading.
 ### Verified
 
 ### Added
+- **FEAT-011:** Manage saved clips from the timeline. Download, rename, accept or delete a clip and retry failed exports.
 - **FEAT-023:** Mark and preview clip boundaries from the player. Use a selected highlight for a precise trim with no extra footage.
 - **FEAT-021:** Download a selected timeline highlight as WebVTT subtitles or a plain transcript using the saved analysis.
 - **FEAT-020:** Export selected activity events from saved diagnostics with `scripts/export_highlights.py`. Each cut gets a plain transcript and relative WebVTT subtitles, with source times and IDs in a shared manifest.
@@ -26,6 +27,11 @@ sections under each release/date heading.
 - **FEAT-021:** Updated the frontend to React 19.3.1, Vite 8.4.6, the React plugin 6.4.0 and Vitest 5.1.2. Use Node 24.15+ on the 24.x line.
 
 ### Fixed
+- **BUG-016:** Keep healthy exports running when one times out. Allow a retry after an interrupted export.
+- **BUG-019:** Show the timeline state and retry a failed read without forcing reanalysis.
+- **BUG-020:** Validate both markers and use the current trim settings for single exports, retries and batches.
+- **BUG-021:** Confirm thumbnail deletion, guard overlapping uploads and show drafts left by failed exports.
+- **BUG-022:** Explain invalid fields when FastAPI returns a list of validation errors.
 - **BUG-038:** Show saved downloads alongside the editor, preserve older clips in batch results and retry a list read separately from export.
 - **BUG-037:** Improve timeline contrast, keyboard focus and narrow layouts.
 - **BUG-030:** Keep HTTPX2 and pytest 9 in the backend development extra, remove the unused asyncio plugin and document the OpenCV range.

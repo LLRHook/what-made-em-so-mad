@@ -117,8 +117,8 @@ ticking.
   ```powershell
   cd backend; .venv\Scripts\python.exe -m pytest
   ```
-  Expected: **128 passed** across **16 test files** (baseline 2026-06-11 +
-  scaling, highlight and interval tests through 2027-01-01, covering
+  Expected: **138 passed** across **16 test files** (baseline 2026-06-11 +
+  scaling, highlight, interval and export tests through 2027-01-01, covering
   analysis, analysis_scaling, artifact_storage, capabilities, clips,
   database, evaluation, ffmpeg, ffprobe, hashing, highlights, migrations, system,
   thumbnails, videos, videos_project_list).
@@ -127,9 +127,10 @@ ticking.
   ```powershell
   cd frontend; npm run test
   ```
-  Expected: **46 passed** across **8 test files** (baseline 2027-01-01:
-  CapabilitiesPanel 1, client 10, ClipRangeForm 11, Nav 1, ProjectListPage 8,
-  TimelineShell 4, TimelineEditorPage 3, HighlightDownload 8). Enumerate with `npx vitest list`.
+  Expected: **67 passed** across **9 test files** (baseline 2027-01-01:
+  CapabilitiesPanel 1, client 12, ClipRangeForm 18, ImportPage 1, Nav 1,
+  ProjectListPage 8,
+  TimelineShell 4, TimelineEditorPage 14, HighlightDownload 8). Enumerate with `npx vitest list`.
 - [ ] 2.3 Frontend production build:
   ```powershell
   cd frontend; npm run build
@@ -139,7 +140,7 @@ ticking.
 - [ ] 2.4 Browser-level E2E: **no framework wired** — placeholder pending
   FEAT-006. Until then, § 3.4's manual UI walkthrough is the only UI gate.
 
-Total baseline: **backend 128 tests / 16 files; frontend 46 tests / 8 files.**
+Total baseline: **backend 138 tests / 16 files; frontend 67 tests / 9 files.**
 
 ## Stage 3 — Functional E2E walkthrough
 
@@ -364,8 +365,8 @@ provisioning via `deploy/install_remote.sh`.
 
 ## Appendix E — Smoke checklist (sub-15-minute version)
 
-- [ ] `backend: .venv\Scripts\python.exe -m pytest` → 128 passed
-- [ ] `frontend: npm run test` → 46 passed
+- [ ] `backend: .venv\Scripts\python.exe -m pytest` → 138 passed
+- [ ] `frontend: npm run test` → 67 passed
 - [ ] `frontend: npm run typecheck` → exit 0
 - [ ] backend boots; `GET /api/health` → `{"status":"ok",...}`
 - [ ] `GET /api/system/capabilities` → 200 table, no 500s

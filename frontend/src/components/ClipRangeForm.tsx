@@ -10,7 +10,10 @@ export type ClipFormValues = {
   mode: "stream_copy_when_possible" | "re_encode";
 };
 
+type ExportSettings = Pick<ClipFormValues, "pre_roll_seconds" | "post_roll_seconds" | "mode">;
+
 export type ClipRangeHandle = {
+  getSettings: () => ExportSettings | null;
   choose: (start: number, end: number) => void;
 };
 
@@ -28,7 +31,7 @@ type Props = {
 export function validateRange(start: number, end: number, duration: number | null | undefined): string | null {
   if (!Number.isFinite(start) || start < 0) return "start must be ≥ 0";
   if (!Number.isFinite(end) || end <= start) return "end must be greater than start";
-  if (duration != null && start > duration) return "start is past end of video";
+  if (duration != null && end > duration) return "range extends past end of video";
   return null;
 }
 
@@ -51,7 +54,26 @@ export function ClipRangeForm({
   const [note, setNote] = useState("");
   const [precise, setPrecise] = useState(false);
 
+  const before = useRef<HTMLInputElement>(null);
+  const after = useRef<HTMLInputElement>(null);
+
+  function getSettings(): ExportSettings | null {
+    if (precise) return { pre_roll_seconds: 0, post_roll_seconds: 0, mode: "re_encode" };
+    if (!Number.isFinite(preRoll) || preRoll < 0) {
+      setError("Enter a pre-roll of zero seconds or more.");
+      before.current?.focus();
+      return null;
+    }
+    if (!Number.isFinite(postRoll) || postRoll < 0) {
+      setError("Enter a post-roll of zero seconds or more.");
+      after.current?.focus();
+      return null;
+    }
+    return { pre_roll_seconds: preRoll, post_roll_seconds: postRoll, mode: "stream_copy_when_possible" };
+  }
+
   useImperativeHandle(ref, () => ({
+    getSettings,
     choose(from, to) {
       if (busy) return;
       const first = roundSeconds(from);
@@ -65,7 +87,7 @@ export function ClipRangeForm({
       setPrecise(true);
       setNote("Highlight loaded with no extra footage.");
     },
-  }), [busy, videoDuration]);
+  }));
 
   function mark(edge: "start" | "end") {
     const current = readPosition?.();
@@ -73,7 +95,7 @@ export function ClipRangeForm({
       setError("Load the video before setting a marker.");
       return;
     }
-    const position = roundSeconds(current);
+    const position = Math.min(roundSeconds(current), videoDuration ?? Infinity);
     if (edge === "start") setStart(position);
     else setEnd(position);
     setNote(`${edge === "start" ? "Start" : "End"} set at ${position.toFixed(3)} s.`);
@@ -108,6 +130,8 @@ export function ClipRangeForm({
       setError(err);
       return;
     }
+    const settings = getSettings();
+    if (!settings) return;
     setError(null);
     onSubmit({
       start_seconds: start,
@@ -117,14 +141,12 @@ export function ClipRangeForm({
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean),
-      pre_roll_seconds: precise ? 0 : preRoll,
-      post_roll_seconds: precise ? 0 : postRoll,
-      mode: precise ? "re_encode" : "stream_copy_when_possible",
+      ...settings,
     });
   }
 
   return (
-    <form onSubmit={handleSubmit} aria-labelledby="clip-form-heading" className="clip-form">
+    <form noValidate onSubmit={handleSubmit} aria-labelledby="clip-form-heading" className="clip-form">
       <div className="clip-heading">
         <h2 id="clip-form-heading">Clip range</h2>
         <span title="Duration without extra time">{end > start ? `${(end - start).toFixed(3)} s` : "Check range"}</span>
@@ -137,8 +159,8 @@ export function ClipRangeForm({
             type="number"
             step="0.001"
             min={0}
-            value={start}
-            onChange={(e) => { setStart(Number(e.target.value)); setNote(""); setError(null); }}
+            value={Number.isFinite(start) ? start : ""}
+            onChange={(e) => { setStart(e.currentTarget.valueAsNumber); setNote(""); setError(null); }}
           />
         </label>
         {marker("start", start)}
@@ -150,8 +172,8 @@ export function ClipRangeForm({
             type="number"
             step="0.001"
             min={0}
-            value={end}
-            onChange={(e) => { setEnd(Number(e.target.value)); setNote(""); setError(null); }}
+            value={Number.isFinite(end) ? end : ""}
+            onChange={(e) => { setEnd(e.currentTarget.valueAsNumber); setNote(""); setError(null); }}
           />
         </label>
         {marker("end", end)}
@@ -163,6 +185,7 @@ export function ClipRangeForm({
           disabled={busy}
           onChange={(event) => {
             setPrecise(event.currentTarget.checked);
+            setError(null);
             setNote("");
           }}
         />
@@ -176,27 +199,29 @@ export function ClipRangeForm({
             Pre-roll (seconds)
             <input
               type="number"
-              step="0.5"
+              ref={before}
+              step="0.001"
               min={0}
-              value={preRoll}
-              onChange={(e) => setPreRoll(Number(e.target.value))}
+              value={Number.isFinite(preRoll) ? preRoll : ""}
+              onChange={(e) => { setPreRoll(e.currentTarget.valueAsNumber); setError(null); }}
             />
           </label>
           <label>
             Post-roll (seconds)
             <input
               type="number"
-              step="0.5"
+              ref={after}
+              step="0.001"
               min={0}
-              value={postRoll}
-              onChange={(e) => setPostRoll(Number(e.target.value))}
+              value={Number.isFinite(postRoll) ? postRoll : ""}
+              onChange={(e) => { setPostRoll(e.currentTarget.valueAsNumber); setError(null); }}
             />
           </label>
         </>
       )}
       <label className="clip-detail">
         Title (optional)
-        <input value={title} onChange={(e) => setTitle(e.target.value)} />
+        <input maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} />
       </label>
       <label className="clip-detail">
         Labels (comma-separated, optional)
@@ -209,7 +234,7 @@ export function ClipRangeForm({
         </p>
       ) : null}
       <button type="submit" disabled={busy}>
-        {busy ? "Exporting…" : "Export clip"}
+        {busy ? "Working…" : "Export clip"}
       </button>
     </form>
   );

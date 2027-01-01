@@ -289,21 +289,6 @@ VAD / fusion services), `worker` (queued-job runner), `frontend` (React app),
   and a subprocess-termination check.
 - **Status:** open
 
-### [BUG-016] Clip export not crash-recoverable; batch export aborts wholesale on timeout
-- [ ] **Severity:** med
-- **Area:** api
-- **File(s):** backend/app/services/clips.py:197-210, 233-262, backend/app/services/ffmpeg.py:109-112
-- **Observation:** clips committed as `exporting` before ffmpeg runs are stuck
-  permanently after a crash (re-export allowed only from `draft`/`failed`); batch
-  export catches only `AppError`, so a `subprocess.TimeoutExpired`/`OSError`
-  aborts the whole batch with a 500.
-- **Expected:** SRS FR-4.3 — a failed/interrupted export leaves the clip
-  recoverable; one timing-out clip fails alone and the batch continues.
-- **Repro / Notes:** PLAN P1-4, P1-5. Convert ffmpeg timeout to
-  `FFmpegExecutionError`; reset/allow re-export of stale `exporting`; per-clip
-  try/except in batch. Land with a "one clip times out, rest complete" test.
-- **Status:** open
-
 ### [BUG-017] Ingestion failure/race handling: dup-upload TOCTOU and probe-failure file leak
 - [ ] **Severity:** med
 - **Area:** api
@@ -332,58 +317,6 @@ VAD / fusion services), `worker` (queued-job runner), `frontend` (React app),
   clobbering; documents or performs app/frontend staging; EUID check.
 - **Repro / Notes:** PLAN P1-8. Coordinate with BUG-013 (nginx vs Caddy) — the
   reverse-proxy install step should match the chosen proxy.
-- **Status:** open
-
-### [BUG-019] Timeline fetch failure renders a permanent false "Analyzing timeline…"
-- [ ] **Severity:** med
-- **Area:** frontend
-- **File(s):** frontend/src/routes/TimelineEditorPage.tsx:36-42, frontend/src/components/TimelineShell.tsx:296-297
-- **Observation:** a failed timeline fetch renders a permanent, false
-  "Analyzing timeline..." with no error or retry.
-- **Expected:** SRS FR-3.3 — distinct "in progress", "failed", and "no analysis"
-  states, with a retry path on failure.
-- **Repro / Notes:** PLAN P2-3. Land with a component test for the error state.
-- **Status:** open
-
-### [BUG-020] Clip form validation holes and inconsistent pre/post-roll between single and batch export
-- [ ] **Severity:** med
-- **Area:** frontend
-- **File(s):** frontend/src/components/ClipRangeForm.tsx:20-33, frontend/src/routes/TimelineEditorPage.tsx:127-131,186-187
-- **Observation:** the clip form accepts `end > duration` (silently clamped
-  server-side), submits negative pre/post-roll (cryptic 422), coerces empty input
-  to `start=0`, and the prefill-from-playhead props are dead (seeded into
-  `useState` once at mount); batch export hardcodes 0/0 roll while single export
-  uses the form defaults (2/3) — inconsistent output the user can't see.
-- **Expected:** SRS FR-4.1, FR-4.4 — `validateRange` enforces `end ≤ duration`,
-  rolls `≥ 0`, rejects empty; a "Use playhead" button replaces the dead props;
-  single and batch export share the same roll settings.
-- **Repro / Notes:** PLAN P2-4, P2-5. Extend the existing `validateRange` tests.
-- **Status:** open
-
-### [BUG-021] Frontend destructive actions lack confirmation and busy guards
-- [ ] **Severity:** med
-- **Area:** frontend
-- **File(s):** frontend/src/routes/ImportPage.tsx:41-45, frontend/src/routes/TimelineEditorPage.tsx:82-95,141-152
-- **Observation:** drag-drop import bypasses the busy guard → concurrent uploads
-  (P2-6); "Delete thumbnails" is destructive with no confirmation and no busy
-  guard, and a failed export leaves an invisible orphan draft later swept into
-  batch export (P2-7).
-- **Expected:** SRS FR-6.2 — busy state prevents concurrent uploads through all
-  input paths; destructive actions confirm; the clip list refreshes in `finally`.
-- **Repro / Notes:** PLAN P2-6, P2-7. `if (busy) return;` in the drop handler;
-  confirm dialog + busy on cleanup.
-- **Status:** open
-
-### [BUG-022] FastAPI 422 validation arrays render as blank `http_422:` errors
-- [ ] **Severity:** med
-- **Area:** frontend
-- **File(s):** frontend/src/api/client.ts:43-49
-- **Observation:** the client expects a `{error, message}` detail object, so
-  FastAPI's 422 validation arrays produce a blank `http_422: ` error.
-- **Expected:** SRS § 5 — the client handles `Array.isArray(detail)` by joining
-  the `msg` fields into a readable message.
-- **Repro / Notes:** PLAN P2-8. Overlaps FEAT-019 (shared error formatter); land
-  with a client test for the array shape.
 - **Status:** open
 
 ### [BUG-023] Dev-script portability, player error handling, and check_system exit code
@@ -456,6 +389,82 @@ VAD / fusion services), `worker` (queued-job runner), `frontend` (React app),
 
 Entries below have been ticked off and copied as a one-liner into `CHANGELOG.md`.
 They are kept here so each `BUG-NNN` stays resolvable.
+
+### [BUG-016] Clip export not crash-recoverable; batch export aborts wholesale on timeout
+- [x] **Severity:** med
+- **Area:** api
+- **File(s):** backend/app/services/clips.py:197-210, 233-262, backend/app/services/ffmpeg.py:109-112
+- **Observation:** clips committed as `exporting` before ffmpeg runs are stuck
+  permanently after a crash (re-export allowed only from `draft`/`failed`); batch
+  export catches only `AppError`, so a `subprocess.TimeoutExpired`/`OSError`
+  aborts the whole batch with a 500.
+- **Expected:** SRS FR-4.3 — a failed/interrupted export leaves the clip
+  recoverable; one timing-out clip fails alone and the batch continues.
+- **Repro / Notes:** PLAN P1-4, P1-5. Convert ffmpeg timeout to
+  `FFmpegExecutionError`; reset/allow re-export of stale `exporting`; per-clip
+  try/except in batch. Land with a "one clip times out, rest complete" test.
+- **Fix:** Convert runner failures to per-clip errors. A short SQLite
+  transaction claims each attempt. After 15 minutes a new attempt can
+  take over. Only the current attempt can publish a file or set an error.
+  Tested a timeout in the middle of a batch, stale and active exports,
+  an interrupted legacy row, late writes, failed publication and retry.
+
+### [BUG-019] Timeline fetch failure renders a permanent false "Analyzing timeline…"
+- [x] **Severity:** med
+- **Area:** frontend
+- **File(s):** frontend/src/routes/TimelineEditorPage.tsx:36-42, frontend/src/components/TimelineShell.tsx:296-297
+- **Observation:** a failed timeline fetch renders a permanent, false
+  "Analyzing timeline..." with no error or retry.
+- **Expected:** SRS FR-3.3 — distinct "in progress", "failed", and "no analysis"
+  states, with a retry path on failure.
+- **Repro / Notes:** PLAN P2-3. Land with a component test for the error state.
+- **Fix:** Distinguish a missing job from failed reads and pending,
+  failed, cancelled or blocked jobs. Refresh without forcing reanalysis.
+
+### [BUG-020] Clip form validation holes and inconsistent pre/post-roll between single and batch export
+- [x] **Severity:** med
+- **Area:** frontend
+- **File(s):** frontend/src/components/ClipRangeForm.tsx:20-33, frontend/src/routes/TimelineEditorPage.tsx:127-131,186-187
+- **Observation:** the clip form accepts `end > duration` (silently clamped
+  server-side), submits negative pre/post-roll (cryptic 422), coerces empty input
+  to `start=0`, and the prefill-from-playhead props are dead (seeded into
+  `useState` once at mount); batch export hardcodes 0/0 roll while single export
+  uses the form defaults (2/3) — inconsistent output the user can't see.
+- **Expected:** SRS FR-4.1, FR-4.4 — `validateRange` enforces `end ≤ duration`,
+  rolls `≥ 0`, rejects empty; a "Use playhead" button replaces the dead props;
+  single and batch export share the same roll settings.
+- **Repro / Notes:** PLAN P2-4, P2-5. Extend the existing `validateRange` tests.
+- **Fix:** Reject empty input, negative padding and ends past the
+  source duration. Share the same settings for creating, retrying and
+  batch exporting clips. FEAT-023 supplies explicit marker buttons.
+
+### [BUG-021] Frontend destructive actions lack confirmation and busy guards
+- [x] **Severity:** med
+- **Area:** frontend
+- **File(s):** frontend/src/routes/ImportPage.tsx:41-45, frontend/src/routes/TimelineEditorPage.tsx:82-95,141-152
+- **Observation:** drag-drop import bypasses the busy guard → concurrent uploads
+  (P2-6); "Delete thumbnails" is destructive with no confirmation and no busy
+  guard, and a failed export leaves an invisible orphan draft later swept into
+  batch export (P2-7).
+- **Expected:** SRS FR-6.2 — busy state prevents concurrent uploads through all
+  input paths; destructive actions confirm; the clip list refreshes in `finally`.
+- **Repro / Notes:** PLAN P2-6, P2-7. `if (busy) return;` in the drop handler;
+  confirm dialog + busy on cleanup.
+- **Fix:** Guard file drops and the picker together. Confirm destructive
+  actions and refresh the saved list after every export attempt.
+
+### [BUG-022] FastAPI 422 validation arrays render as blank `http_422:` errors
+- [x] **Severity:** med
+- **Area:** frontend
+- **File(s):** frontend/src/api/client.ts:43-49
+- **Observation:** the client expects a `{error, message}` detail object, so
+  FastAPI's 422 validation arrays produce a blank `http_422: ` error.
+- **Expected:** SRS § 5 — the client handles `Array.isArray(detail)` by joining
+  the `msg` fields into a readable message.
+- **Repro / Notes:** PLAN P2-8. Overlaps FEAT-019 (shared error formatter); land
+  with a client test for the array shape.
+- **Fix:** Show validation messages and field locations without
+  echoing the submitted values. Provide a fallback if no message is present.
 
 ### [BUG-037] Timeline labels have too little contrast and controls crowd each other
 - [x] **Severity:** med

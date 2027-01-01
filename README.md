@@ -123,6 +123,21 @@ without making another clip.
 Turn **Precise trim** off to restore your pre-roll and post-roll settings.
 The faster stream-copy mode can cut at a nearby keyframe.
 
+### Review saved clips
+
+Open **Manage** beside a clip to rename, accept, undo acceptance or delete
+it. Deleting removes the clip and its exported file after confirmation.
+Acceptance records a review decision. **Export draft clips** exports every
+draft, including ones you have not accepted. Drafts and retries use the
+current precise trim or padding settings. Each saved clip keeps its own
+start and end points.
+
+If a clip fails during a batch, the others can finish. Check the message
+under the failed row and use **Retry export** on that row. If the server
+stopped during an export, allow 15 minutes from its start before retrying.
+Don't run an old server against the same data directory during the upgrade.
+Startup adds a nullable export timestamp to existing clip databases.
+
 ## Export highlight subtitles offline
 
 ### Download a single selection

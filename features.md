@@ -267,24 +267,6 @@ Priority guide: crit / high / med / low.
 - **Out of scope:** re-analysis-preserves-edits policy (backend FR-3.2 stretch).
 - **Status:** open
 
-### [FEAT-011] Clip management UI (downloads, accept / rename / delete, error display)
-- [ ] **Priority:** med
-- **Area:** frontend
-- **File(s):** frontend/src/routes/TimelineEditorPage.tsx, frontend/src/components/, frontend/src/api/client.ts
-- **Why:** SRS FR-6.6 / PLAN P3-1(4). Clip drafts can be accepted/renamed/deleted
-  and downloaded via the backend, and clips carry an `error_message`, and the UI
-  still needs the remaining actions and per-clip errors. BUG-038 added
-  persistent download links to the saved clip list.
-- **Approach:** a clip list with download links, accept/rename/delete actions, and
-  per-clip error display; refresh after each action.
-- **Library / dependency notes:** none — endpoints exist.
-- **Acceptance criteria:**
-  - Clips list with working download links; accept/rename/delete work; failed
-    exports show their `error_message`.
-- **Test plan:** component tests for list render, actions, and error display.
-- **Out of scope:** depends on BUG-016 for the backend recovery behaviour.
-- **Status:** open
-
 ### [FEAT-012] URL import UI
 - [ ] **Priority:** med
 - **Area:** frontend
@@ -413,6 +395,27 @@ Priority guide: crit / high / med / low.
 ---
 
 ## Shipped
+
+### [FEAT-011] Clip management UI (downloads, accept / rename / delete, error display)
+- [x] **Priority:** med
+- **Area:** frontend
+- **File(s):** frontend/src/routes/TimelineEditorPage.tsx, frontend/src/components/, frontend/src/api/client.ts
+- **Why:** SRS FR-6.6 / PLAN P3-1(4). Clip drafts can be accepted/renamed/deleted
+  and downloaded via the backend, and clips carry an `error_message`, and the UI
+  still needs the remaining actions and per-clip errors. BUG-038 added
+  persistent download links to the saved clip list.
+- **Approach:** a clip list with download links, accept/rename/delete actions, and
+  per-clip error display; refresh after each action.
+- **Library / dependency notes:** none — endpoints exist.
+- **Acceptance criteria:**
+  - Clips list with working download links; accept/rename/delete work; failed
+    exports show their `error_message`.
+- **Test plan:** component tests for list render, actions, and error display.
+- **Out of scope:** depends on BUG-016 for the backend recovery behaviour.
+- **Implementation:** Open Manage for any saved clip. Review errors and labels,
+  edit the title, accept or undo, export, retry or confirm deletion.
+  Download directly from the list. Verified rename and acceptance after
+  exporting a real fixture in Chromium, WebKit and Firefox.
 
 ### [FEAT-017] Isolate timeline playhead rendering
 - [x] **Priority:** low

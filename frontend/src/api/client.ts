@@ -42,11 +42,23 @@ async function call<T>(input: string, init?: RequestInit): Promise<T> {
     } catch {
       /* ignore */
     }
-    const detail = (body as { detail?: { error?: string; message?: string; setup_hint?: string } } | null)?.detail;
+    const raw = (body as { detail?: unknown } | null)?.detail;
+    const detail = raw && typeof raw === "object" && !Array.isArray(raw)
+      ? raw as { error?: string; message?: string; setup_hint?: string }
+      : undefined;
+    const message = Array.isArray(raw)
+      ? raw.flatMap((issue) => {
+          if (typeof issue?.msg !== "string" || !issue.msg.trim()) return [];
+          const field = Array.isArray(issue.loc)
+            ? issue.loc.filter((key: unknown) => key !== "body" && (typeof key === "string" || typeof key === "number")).join(".")
+            : "";
+          return [field ? `${field}: ${issue.msg}` : issue.msg];
+        }).join(" · ")
+      : typeof raw === "string" ? raw : detail?.message;
     throw new ApiCallError({
       status: res.status,
       code: detail?.error ?? `http_${res.status}`,
-      message: detail?.message ?? res.statusText,
+      message: message || res.statusText || `Request failed (HTTP ${res.status})`,
       setupHint: detail?.setup_hint,
     });
   }

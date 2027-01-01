@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -108,3 +109,18 @@ def test_run_ffmpeg_success() -> None:
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     run_ffmpeg(["ffmpeg"], runner=ok)  # no exception
+
+
+
+@pytest.mark.parametrize(
+    "failure, expected",
+    [(subprocess.TimeoutExpired("ffmpeg", 9), "timed out after 9 seconds"), (PermissionError(), "could not run")],
+)
+def test_run_ffmpeg_maps_runner_exceptions(failure, expected) -> None:
+    def fail(*args, **kwargs):
+        raise failure
+
+    with pytest.raises(FFmpegExecutionError) as error:
+        run_ffmpeg(["ffmpeg"], timeout=9, runner=fail)
+    assert expected in error.value.detail["message"]
+    assert error.value.__cause__ is failure
