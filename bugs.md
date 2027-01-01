@@ -457,6 +457,35 @@ VAD / fusion services), `worker` (queued-job runner), `frontend` (React app),
 Entries below have been ticked off and copied as a one-liner into `CHANGELOG.md`.
 They are kept here so each `BUG-NNN` stays resolvable.
 
+### [BUG-037] Timeline labels have too little contrast and controls crowd each other
+- [x] **Severity:** med
+- **Area:** frontend, tests
+- **File(s):** frontend/src/styles/global.css
+- **Observation:** Focused events rendered light text at 4.22 to 1 on a
+  gray background. At phone width the last filter touched the confidence
+  slider label. The clip buttons also lacked a consistent keyboard focus ring.
+- **Expected:** Readable labels, visible focus and distinct controls on narrow screens.
+- **Repro / Notes:** Open the Orchard fixture at 390 px and inspect the timeline
+  in Chromium, Firefox or WebKit.
+- **Fix:** Use darker event fills, visible focus styles and wrapping
+  controls. Checked with axe and narrow layouts in three browser engines.
+
+### [BUG-038] A clip export result can be hidden or misreported
+- [x] **Severity:** med
+- **Area:** frontend, tests
+- **File(s):** frontend/src/routes/TimelineEditorPage.tsx
+- **Observation:** A successful export appears below the whole timeline.
+  If refreshing the list then fails, the catch block says the export failed
+  even though the clip was already saved. A previous status can linger and
+  applying a batch result can hide clips outside the batch.
+- **Expected:** A saved clip stays downloadable beside the editor, with list
+  refresh errors reported separately. A fresh action clears old notices.
+- **Repro / Notes:** Return a successful export followed by a failing list
+  response. Verify the download and retry the list without exporting again.
+- **Fix:** Keep a confirmed download beside the editor and in the
+  saved clip list. Merge batch rows by ID. Allow a list retry without
+  repeating the export. Tested with a forced read failure in three browsers.
+
 ### [BUG-030] Doc/dependency drift: httpx classification, opencv floor, unused pytest-asyncio
 - [x] **Severity:** low
 - **Area:** docs, tooling

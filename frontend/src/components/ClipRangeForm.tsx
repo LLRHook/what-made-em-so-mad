@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useImperativeHandle, useRef, useState, type Ref } from "react";
 
 export type ClipFormValues = {
   start_seconds: number;
@@ -7,9 +7,17 @@ export type ClipFormValues = {
   labels: string[];
   pre_roll_seconds: number;
   post_roll_seconds: number;
+  mode: "stream_copy_when_possible" | "re_encode";
+};
+
+export type ClipRangeHandle = {
+  choose: (start: number, end: number) => void;
 };
 
 type Props = {
+  ref?: Ref<ClipRangeHandle>;
+  readPosition?: () => number | undefined;
+  onJump?: (seconds: number) => void;
   initialStart?: number;
   initialEnd?: number;
   videoDuration?: number | null;
@@ -24,7 +32,14 @@ export function validateRange(start: number, end: number, duration: number | nul
   return null;
 }
 
-export function ClipRangeForm({ initialStart = 0, initialEnd = 5, videoDuration, onSubmit, busy }: Props) {
+function roundSeconds(seconds: number): number {
+  return Math.round(seconds * 1000) / 1000;
+}
+
+export function ClipRangeForm({
+  ref, readPosition, onJump, initialStart = 0, initialEnd = 5, videoDuration, onSubmit, busy,
+}: Props) {
+  const startInput = useRef<HTMLInputElement>(null);
   const [start, setStart] = useState(initialStart);
   const [end, setEnd] = useState(initialEnd);
   const [title, setTitle] = useState("");
@@ -33,8 +48,61 @@ export function ClipRangeForm({ initialStart = 0, initialEnd = 5, videoDuration,
   const [postRoll, setPostRoll] = useState(3);
   const [error, setError] = useState<string | null>(null);
 
+  const [note, setNote] = useState("");
+  const [precise, setPrecise] = useState(false);
+
+  useImperativeHandle(ref, () => ({
+    choose(from, to) {
+      if (busy) return;
+      const first = roundSeconds(from);
+      const last = roundSeconds(to);
+      const reason = validateRange(first, last, videoDuration);
+      startInput.current?.focus();
+      setError(reason);
+      if (reason) return;
+      setStart(first);
+      setEnd(last);
+      setPrecise(true);
+      setNote("Highlight loaded with no extra footage.");
+    },
+  }), [busy, videoDuration]);
+
+  function mark(edge: "start" | "end") {
+    const current = readPosition?.();
+    if (current == null || !Number.isFinite(current) || current < 0) {
+      setError("Load the video before setting a marker.");
+      return;
+    }
+    const position = roundSeconds(current);
+    if (edge === "start") setStart(position);
+    else setEnd(position);
+    setNote(`${edge === "start" ? "Start" : "End"} set at ${position.toFixed(3)} s.`);
+    setError(null);
+  }
+
+  function marker(edge: "start" | "end", value: number) {
+    if (!readPosition) return null;
+    return (
+      <div className="marker-actions">
+        <button type="button" onClick={() => mark(edge)} disabled={busy}>Mark {edge}</button>
+        {onJump && (
+          <button
+            type="button"
+            onClick={() => onJump(value)}
+            aria-label={`Go to ${edge}`}
+            disabled={busy || !Number.isFinite(value) || value < 0 || (videoDuration != null && value > videoDuration)}
+          >
+            Go
+          </button>
+        )}
+      </div>
+    );
+  }
+
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (busy) return;
+    setNote("");
     const err = validateRange(start, end, videoDuration);
     if (err) {
       setError(err);
@@ -49,62 +117,92 @@ export function ClipRangeForm({ initialStart = 0, initialEnd = 5, videoDuration,
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean),
-      pre_roll_seconds: preRoll,
-      post_roll_seconds: postRoll,
+      pre_roll_seconds: precise ? 0 : preRoll,
+      post_roll_seconds: precise ? 0 : postRoll,
+      mode: precise ? "re_encode" : "stream_copy_when_possible",
     });
   }
 
   return (
     <form onSubmit={handleSubmit} aria-labelledby="clip-form-heading" className="clip-form">
-      <h3 id="clip-form-heading">Export a manual clip</h3>
-      <label>
-        Start (seconds)
+      <div className="clip-heading">
+        <h2 id="clip-form-heading">Clip range</h2>
+        <span title="Duration without extra time">{end > start ? `${(end - start).toFixed(3)} s` : "Check range"}</span>
+      </div>
+      <div className="boundary">
+        <label>
+          Start (seconds)
+          <input
+            ref={startInput}
+            type="number"
+            step="0.001"
+            min={0}
+            value={start}
+            onChange={(e) => { setStart(Number(e.target.value)); setNote(""); setError(null); }}
+          />
+        </label>
+        {marker("start", start)}
+      </div>
+      <div className="boundary">
+        <label>
+          End (seconds)
+          <input
+            type="number"
+            step="0.001"
+            min={0}
+            value={end}
+            onChange={(e) => { setEnd(Number(e.target.value)); setNote(""); setError(null); }}
+          />
+        </label>
+        {marker("end", end)}
+      </div>
+      <label className="precise">
         <input
-          type="number"
-          step="0.1"
-          min={0}
-          value={start}
-          onChange={(e) => setStart(Number(e.target.value))}
+          type="checkbox"
+          checked={precise}
+          disabled={busy}
+          onChange={(event) => {
+            setPrecise(event.currentTarget.checked);
+            setNote("");
+          }}
         />
+        Precise trim
       </label>
-      <label>
-        End (seconds)
-        <input
-          type="number"
-          step="0.1"
-          min={0}
-          value={end}
-          onChange={(e) => setEnd(Number(e.target.value))}
-        />
-      </label>
-      <label>
-        Pre-roll (seconds)
-        <input
-          type="number"
-          step="0.5"
-          min={0}
-          value={preRoll}
-          onChange={(e) => setPreRoll(Number(e.target.value))}
-        />
-      </label>
-      <label>
-        Post-roll (seconds)
-        <input
-          type="number"
-          step="0.5"
-          min={0}
-          value={postRoll}
-          onChange={(e) => setPostRoll(Number(e.target.value))}
-        />
-      </label>
-      <label>
+      {precise ? (
+        <p className="trim-note">Re-encode just the marked range. Slower, with no pre-roll or post-roll.</p>
+      ) : (
+        <>
+          <label>
+            Pre-roll (seconds)
+            <input
+              type="number"
+              step="0.5"
+              min={0}
+              value={preRoll}
+              onChange={(e) => setPreRoll(Number(e.target.value))}
+            />
+          </label>
+          <label>
+            Post-roll (seconds)
+            <input
+              type="number"
+              step="0.5"
+              min={0}
+              value={postRoll}
+              onChange={(e) => setPostRoll(Number(e.target.value))}
+            />
+          </label>
+        </>
+      )}
+      <label className="clip-detail">
         Title (optional)
         <input value={title} onChange={(e) => setTitle(e.target.value)} />
       </label>
-      <label>
+      <label className="clip-detail">
         Labels (comma-separated, optional)
         <input value={labelsText} onChange={(e) => setLabelsText(e.target.value)} />
       </label>
+      {note && !error ? <p role="status" className="mark-note">{note}</p> : null}
       {error ? (
         <p role="alert" className="error">
           {error}

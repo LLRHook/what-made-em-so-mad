@@ -105,6 +105,24 @@ python scripts/run_worker.py        # loop forever
 python scripts/run_worker.py --once # process at most one job
 ```
 
+## Cut a highlight
+
+Play a local video. Pause at each boundary and choose **Mark start** or
+**Mark end**. The adjacent **Go** buttons return to those positions. You
+can type a time in seconds to adjust a marker. Marking a position leaves
+the other fields alone and does not write a file.
+
+For a clip with subtitles, select a timeline event and choose **Use as clip**.
+This fills both markers and enables **Precise trim**, which re-encodes the
+marked range without extra footage. Keep those times unchanged and choose
+**Export clip**. The download appears beside the editor and stays available
+in the clip list when you return. Download the subtitles from that same
+event. If the clip list fails to update, choose **Refresh list** to retry
+without making another clip.
+
+Turn **Precise trim** off to restore your pre-roll and post-roll settings.
+The faster stream-copy mode can cut at a nearby keyframe.
+
 ## Export highlight subtitles offline
 
 ### Download a single selection

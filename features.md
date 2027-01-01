@@ -40,22 +40,6 @@ Priority guide: crit / high / med / low.
 
 ## Open
 
-### [FEAT-023] Set a clip boundary from the player
-- [ ] **Priority:** med
-- **Area:** frontend
-- **File(s):** frontend/src/components/ClipRangeForm.tsx, frontend/src/routes/TimelineEditorPage.tsx
-- **Why:** An editor should be able to mark the beginning and end without
-  copying a timestamp by hand or losing a carefully chosen start during playback.
-- **Approach:** Read the current position on an explicit button press.
-  Preserve the other fields and offer a quick return to each marker.
-- **Library / dependency notes:** Use the existing video element.
-- **Acceptance criteria:** Both positions are editable to millisecond precision.
-  A mark never exports media. Playback leaves all existing fields alone.
-- **Test plan:** Check keyboard operation, seek, validation, busy state and
-  submission in the component suite. Exercise the editor with synthetic media.
-- **Out of scope:** A new rendering backend.
-- **Status:** in-progress
-
 ### [FEAT-001] Worker hardening and stale-job recovery
 - [ ] **Priority:** high
 - **Area:** worker, db, api
@@ -288,8 +272,9 @@ Priority guide: crit / high / med / low.
 - **Area:** frontend
 - **File(s):** frontend/src/routes/TimelineEditorPage.tsx, frontend/src/components/, frontend/src/api/client.ts
 - **Why:** SRS FR-6.6 / PLAN P3-1(4). Clip drafts can be accepted/renamed/deleted
-  and downloaded via the backend, and clips carry an `error_message`, but the UI
-  surfaces none of it.
+  and downloaded via the backend, and clips carry an `error_message`, and the UI
+  still needs the remaining actions and per-clip errors. BUG-038 added
+  persistent download links to the saved clip list.
 - **Approach:** a clip list with download links, accept/rename/delete actions, and
   per-clip error display; refresh after each action.
 - **Library / dependency notes:** none — endpoints exist.
@@ -391,22 +376,6 @@ Priority guide: crit / high / med / low.
   Phase 0/1 analysis fixes (BUG-010, BUG-015, BUG-025) to avoid churn collisions.
 - **Status:** open
 
-### [FEAT-017] Isolate timeline playhead rendering
-- [ ] **Priority:** low
-- **Area:** frontend
-- **File(s):** frontend/src/components/TimelineShell.tsx, frontend/src/components/Player.tsx
-- **Why:** SRS NFR-P4 / PLAN P3-7. The timeline page re-renders fully ~4×/s during
-  playback (on every `timeupdate`), wasting work and harming responsiveness.
-- **Approach:** isolate the playhead/cursor into its own component/subscription so
-  `timeupdate` does not re-render the whole editor.
-- **Library / dependency notes:** none.
-- **Acceptance criteria:**
-  - Playback no longer re-renders the full page each tick (verified via render
-    instrumentation or a memoization test).
-- **Test plan:** a render-count component test around the playhead.
-- **Out of scope:** broader timeline virtualization.
-- **Status:** in-progress
-
 ### [FEAT-018] Consolidate duplicate `sha256_file` onto `services/hashing.py`
 - [ ] **Priority:** low
 - **Area:** analysis
@@ -444,6 +413,45 @@ Priority guide: crit / high / med / low.
 ---
 
 ## Shipped
+
+### [FEAT-017] Isolate timeline playhead rendering
+- [x] **Priority:** low
+- **Area:** frontend
+- **File(s):** frontend/src/components/TimelineShell.tsx, frontend/src/components/Player.tsx
+- **Why:** SRS NFR-P4 / PLAN P3-7. The timeline page re-renders fully ~4×/s during
+  playback (on every `timeupdate`), wasting work and harming responsiveness.
+- **Approach:** isolate the playhead/cursor into its own component/subscription so
+  `timeupdate` does not re-render the whole editor.
+- **Library / dependency notes:** none.
+- **Acceptance criteria:**
+  - Playback no longer re-renders the full page each tick (verified via render
+    instrumentation or a memoization test).
+- **Test plan:** a render-count component test around the playhead.
+- **Out of scope:** broader timeline virtualization.
+- **Implementation:** Only the playback clock and cursor subscribe to video
+  position changes. Verified by component tests and 64 consecutive ticks
+  on a 700-event timeline with no reads of event labels or the page title.
+
+### [FEAT-023] Set a clip boundary from the player
+- [x] **Priority:** med
+- **Area:** frontend
+- **File(s):** frontend/src/components/ClipRangeForm.tsx, frontend/src/routes/TimelineEditorPage.tsx
+- **Why:** An editor should be able to mark the beginning and end without
+  copying a timestamp by hand or losing a carefully chosen start during playback.
+- **Approach:** Read the current position on an explicit button press.
+  Preserve the other fields and offer a quick return to each marker.
+  A selected highlight can also populate the clip range in one step and
+  select a precise trim. This uses the existing re-encode option with no
+  padding to keep the video aligned with the highlight subtitles.
+- **Library / dependency notes:** Use the existing video element.
+- **Acceptance criteria:** Both positions are editable to millisecond precision.
+  A mark never exports media. Playback leaves all existing fields alone.
+- **Test plan:** Check keyboard operation, seek, validation, busy state and
+  submission in the component suite. Exercise the editor with synthetic media.
+- **Out of scope:** A new rendering backend.
+- **Implementation:** Mark either boundary, jump back or load a highlight.
+  Verified a 96-frame cut with matching subtitle downloads in Chromium,
+  WebKit and Firefox using a generated 30-second video.
 
 ### [FEAT-024] Bring the editor up to date with React Router and TypeScript
 - [x] **Priority:** med

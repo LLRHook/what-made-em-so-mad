@@ -127,9 +127,9 @@ ticking.
   ```powershell
   cd frontend; npm run test
   ```
-  Expected: **37 passed** across **7 test files** (baseline 2026-12-31:
-  CapabilitiesPanel 1, client 10, ClipRangeForm 7, Nav 1, ProjectListPage 8,
-  TimelineShell 2, HighlightDownload 8). Enumerate with `npx vitest list`.
+  Expected: **46 passed** across **8 test files** (baseline 2027-01-01:
+  CapabilitiesPanel 1, client 10, ClipRangeForm 11, Nav 1, ProjectListPage 8,
+  TimelineShell 4, TimelineEditorPage 3, HighlightDownload 8). Enumerate with `npx vitest list`.
 - [ ] 2.3 Frontend production build:
   ```powershell
   cd frontend; npm run build
@@ -139,7 +139,7 @@ ticking.
 - [ ] 2.4 Browser-level E2E: **no framework wired** — placeholder pending
   FEAT-006. Until then, § 3.4's manual UI walkthrough is the only UI gate.
 
-Total baseline: **backend 128 tests / 16 files; frontend 37 tests / 7 files.**
+Total baseline: **backend 128 tests / 16 files; frontend 46 tests / 8 files.**
 
 ## Stage 3 — Functional E2E walkthrough
 
@@ -365,7 +365,7 @@ provisioning via `deploy/install_remote.sh`.
 ## Appendix E — Smoke checklist (sub-15-minute version)
 
 - [ ] `backend: .venv\Scripts\python.exe -m pytest` → 128 passed
-- [ ] `frontend: npm run test` → 37 passed
+- [ ] `frontend: npm run test` → 46 passed
 - [ ] `frontend: npm run typecheck` → exit 0
 - [ ] backend boots; `GET /api/health` → `{"status":"ok",...}`
 - [ ] `GET /api/system/capabilities` → 200 table, no 500s
