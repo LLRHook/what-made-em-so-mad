@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 from typing import Any
 
 from app.core.config import get_settings
 from app.core.errors import NotFoundError, ValidationFailedError
-from app.core.paths import clip_dir, video_diagnostics_dir, video_dir, video_roi_dir, video_thumbs_dir
+from app.core.paths import artifact_path, clip_dir, video_diagnostics_dir, video_dir, video_roi_dir, video_thumbs_dir
 from app.db.database import connection
 from app.domain.models import CleanupArtifactsRequest, StorageUsageResponse
 
@@ -26,7 +27,6 @@ def storage_usage() -> StorageUsageResponse:
             """
         ).fetchall()
     for row in rows:
-        v_dir = video_dir(row["id"])
         videos.append(
             {
                 "id": row["id"],
@@ -34,12 +34,13 @@ def storage_usage() -> StorageUsageResponse:
                 "title": row["title"],
                 "created_at": row["created_at"],
                 "clip_count": int(row["clip_count"] or 0),
-                "bytes": _dir_size(v_dir),
-                "thumbnails_bytes": _dir_size(video_thumbs_dir(row["id"])),
+                "bytes": 0,
+                "thumbnails_bytes": 0,
             }
         )
 
-    videos_bytes = _dir_size(settings.videos_dir)
+    by_video = {os.path.normcase(v["id"]): v for v in videos}
+    videos_bytes = _dir_size(settings.videos_dir, by_video)
     clips_bytes = _dir_size(settings.clips_dir)
     database_bytes = _file_size(settings.db_path)
     return StorageUsageResponse(
@@ -68,9 +69,9 @@ def cleanup_video_artifacts(video_id: str, body: CleanupArtifactsRequest) -> Sto
         shutil.rmtree(video_thumbs_dir(video_id), ignore_errors=True)
 
     if body.diagnostics:
-        shutil.rmtree(video_diagnostics_dir(video_id), ignore_errors=True)
-        shutil.rmtree(video_roi_dir(video_id), ignore_errors=True)
-        shutil.rmtree(video_dir(video_id) / "masks", ignore_errors=True)
+        shutil.rmtree(artifact_path(video_diagnostics_dir(video_id), tree=True), ignore_errors=True)
+        shutil.rmtree(artifact_path(video_roi_dir(video_id), tree=True), ignore_errors=True)
+        shutil.rmtree(artifact_path(video_dir(video_id) / "masks", tree=True), ignore_errors=True)
         with connection() as conn:
             conn.execute("UPDATE roi_candidates SET preview_path = NULL WHERE video_id = ?", (video_id,))
             conn.execute(
@@ -112,11 +113,36 @@ def _file_size(path: Path) -> int:
         return 0
 
 
-def _dir_size(path: Path) -> int:
-    if not path.exists():
-        return 0
+def _dir_size(path: Path, by_video: dict[str, dict[str, Any]] | None = None) -> int:
+    """Sum regular files once. Uncatalogued files still count toward the root."""
     total = 0
-    for item in path.rglob("*"):
-        if item.is_file():
-            total += _file_size(item)
+    stack: list[tuple[Path | str, int, dict[str, Any] | None, bool]] = [
+        (artifact_path(path, tree=True), 0, None, False)
+    ]
+    while stack:
+        folder, depth, owner, thumbnail = stack.pop()
+        try:
+            with os.scandir(folder) as entries:
+                for item in entries:
+                    try:
+                        if item.is_dir(follow_symlinks=False):
+                            if item.is_junction():
+                                continue
+                            child = owner
+                            if by_video is not None and depth == 0:
+                                child = by_video.get(os.path.normcase(item.name))
+                            inside_thumbs = thumbnail or (depth == 1 and os.path.normcase(item.name) == "thumbs")
+                            stack.append((item.path, depth + 1, child, inside_thumbs))
+                        elif item.is_file(follow_symlinks=False):
+                            size = item.stat(follow_symlinks=False).st_size
+                            total += size
+                            if owner is not None:
+                                owner["bytes"] += size
+                                if thumbnail:
+                                    owner["thumbnails_bytes"] += size
+                    except OSError:
+                        # A worker may move or remove an artifact during the scan.
+                        continue
+        except OSError:
+            continue
     return total

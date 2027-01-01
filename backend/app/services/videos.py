@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from app.core.errors import NotFoundError
-from app.core.paths import clip_dir, video_dir, video_source_path, video_thumbs_dir
+from app.core.paths import artifact_path, clip_dir, video_dir, video_source_path, video_thumbs_dir
 from app.db.database import connection
 from app.domain.models import (
     VideoLatestJob,
@@ -149,7 +149,7 @@ _LIST_QUERY = """
         ON j.id = (
             SELECT id FROM analysis_jobs
             WHERE video_id = v.id
-            ORDER BY created_at DESC
+            ORDER BY created_at DESC, rowid DESC
             LIMIT 1
         )
      ORDER BY v.created_at DESC, v.rowid DESC
@@ -214,6 +214,6 @@ def delete_video(video_id: str) -> None:
 
     # Filesystem cleanup runs after the DB commit so a partial filesystem failure
     # cannot leave a stale DB row pointing at vanished bytes.
-    shutil.rmtree(video_dir(video_id), ignore_errors=True)
+    shutil.rmtree(artifact_path(video_dir(video_id), tree=True), ignore_errors=True)
     for clip_id in owned_clip_ids:
         shutil.rmtree(clip_dir(clip_id), ignore_errors=True)

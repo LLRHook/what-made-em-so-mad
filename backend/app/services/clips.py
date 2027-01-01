@@ -3,14 +3,16 @@ from __future__ import annotations
 import json
 import shutil
 import sqlite3
+import time
 import uuid
+from contextlib import suppress
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
 from app.core.errors import AppError, FFmpegExecutionError, NotFoundError, ValidationFailedError
 from app.core.config import get_settings
-from app.core.paths import clip_dir, clip_output_path
+from app.core.paths import artifact_path, clip_dir, clip_output_path
 from app.db.database import connection
 from app.domain.models import ClipResponse, SuggestedClipsRequest
 from app.services.ffmpeg import build_clip_command, clamp_range, ffmpeg_binary, run_ffmpeg
@@ -75,6 +77,7 @@ def get_clip(clip_id: str) -> ClipResponse:
 
 def update_clip(clip_id: str, *, title: str | None = None, accepted: bool | None = None) -> ClipResponse:
     with connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         row = conn.execute("SELECT * FROM clips WHERE id = ?", (clip_id,)).fetchone()
         if row is None:
             raise NotFoundError("clip")
@@ -88,11 +91,20 @@ def update_clip(clip_id: str, *, title: str | None = None, accepted: bool | None
     return _row_to_response(updated)
 
 
+def _export_active(row: sqlite3.Row) -> bool:
+    # Older databases have no timestamp for interrupted exports.
+    started = row["export_started_ns"]
+    return row["status"] == "exporting" and started is not None and time.time_ns() - started < 15 * 60 * 1_000_000_000
+
+
 def delete_clip(clip_id: str) -> None:
     with connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         row = conn.execute("SELECT * FROM clips WHERE id = ?", (clip_id,)).fetchone()
         if row is None:
             raise NotFoundError("clip")
+        if _export_active(row):
+            raise ValidationFailedError("wait for the clip export to finish before deleting it")
         conn.execute("DELETE FROM clips WHERE id = ?", (clip_id,))
     shutil.rmtree(clip_dir(clip_id), ignore_errors=True)
 
@@ -218,7 +230,10 @@ def export_clip(
     mode: Literal["stream_copy_when_possible", "re_encode"],
     which=shutil.which,
 ) -> ClipResponse:
+    # Claim in one short write transaction. A second worker can recover
+    # a crashed job after the subprocess deadline plus a five-minute margin.
     with connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
             """
             SELECT c.*, v.local_path AS source_path, v.duration_seconds AS source_duration
@@ -230,9 +245,12 @@ def export_clip(
         ).fetchone()
         if row is None:
             raise NotFoundError("clip")
-        if row["status"] not in ("draft", "failed"):
+        if _export_active(row):
+            raise ValidationFailedError("clip is already exporting. Retry interrupted exports after 15 minutes.")
+        if row["status"] not in ("draft", "failed", "exporting"):
             raise ValidationFailedError(f"clip is in status '{row['status']}' and cannot be re-exported")
 
+        binary = ffmpeg_binary(which=which)
         clip_range = clamp_range(
             row["start_seconds"],
             row["end_seconds"],
@@ -240,34 +258,49 @@ def export_clip(
             post_roll=post_roll_seconds,
             video_duration=row["source_duration"],
         )
+        started = time.time_ns()
+        conn.execute(
+            "UPDATE clips SET status='exporting', export_started_ns=?, error_message=NULL WHERE id=?",
+            (started, clip_id),
+        )
 
-        binary = ffmpeg_binary(which=which)
-        src = Path(row["source_path"])
-        dest = clip_output_path(clip_id)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-
-        conn.execute("UPDATE clips SET status='exporting', error_message=NULL WHERE id = ?", (clip_id,))
-        conn.commit()
-
-        cmd = build_clip_command(binary, src, dest, clip_range, mode=mode)
-
+    # Each attempt writes its own temporary MP4. A late worker cannot replace
+    # the file or the status of a newer attempt, even if the machine slept.
+    dest = artifact_path(clip_output_path(clip_id))
+    pending = artifact_path(dest.with_name(f"{started:x}.mp4"))
     try:
+        artifact_path(dest.parent, tree=True).mkdir(parents=True, exist_ok=True)
+        cmd = build_clip_command(binary, Path(row["source_path"]), pending, clip_range, mode=mode)
         run_ffmpeg(cmd)
-    except FFmpegExecutionError as exc:
+        with connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            result = conn.execute(
+                """UPDATE clips SET status='exported', output_path=?, error_message=NULL, export_started_ns=NULL
+                   WHERE id=? AND status='exporting' AND export_started_ns=?""",
+                (str(dest), clip_id, started),
+            )
+            if result.rowcount != 1:
+                raise ValidationFailedError("clip export was superseded")
+            pending.replace(dest)
+            saved = conn.execute("SELECT * FROM clips WHERE id = ?", (clip_id,)).fetchone()
+        return _row_to_response(saved)
+    except (FFmpegExecutionError, OSError) as exc:
+        error = exc if isinstance(exc, FFmpegExecutionError) else FFmpegExecutionError(
+            f"could not write the clip ({type(exc).__name__})"
+        )
         with connection() as conn:
             conn.execute(
-                "UPDATE clips SET status='failed', error_message=? WHERE id = ?",
-                (str(exc.detail), clip_id),
+                """UPDATE clips SET status='failed', error_message=?, export_started_ns=NULL
+                   WHERE id=? AND status='exporting' AND export_started_ns=?""",
+                (error.detail["message"], clip_id, started),
             )
-        raise
-
-    with connection() as conn:
-        conn.execute(
-            "UPDATE clips SET status='exported', output_path=?, error_message=NULL WHERE id = ?",
-            (str(dest), clip_id),
-        )
-        row = conn.execute("SELECT * FROM clips WHERE id = ?", (clip_id,)).fetchone()
-    return _row_to_response(row)
+        if error is exc:
+            raise
+        raise error from exc
+    finally:
+        # A locked partial file should not obscure the result of an export.
+        with suppress(OSError):
+            pending.unlink(missing_ok=True)
 
 
 def _row_to_response(row: sqlite3.Row) -> ClipResponse:

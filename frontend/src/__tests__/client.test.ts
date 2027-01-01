@@ -156,3 +156,21 @@ describe("api client", () => {
     expect(init?.method).toBe("POST");
   });
 });
+
+
+it("renders validation messages with their fields and omits the submitted values", async () => {
+  response = new Response(JSON.stringify({ detail: [
+    { loc: ["body", "labels", 1], msg: "Too long", input: "PRIVATE" },
+    { loc: ["body", "title"], msg: "Required" },
+    { msg: "Check again" },
+    null,
+  ] }), { status: 422 });
+  await expect(api.getVideo("v")).rejects.toMatchObject({
+    code: "http_422", message: "labels.1: Too long · title: Required · Check again",
+  });
+});
+
+it("falls back to an actual message for an unexpected error body", async () => {
+  response = new Response(JSON.stringify({ detail: [null, {}] }), { status: 422 });
+  await expect(api.getVideo("v")).rejects.toMatchObject({ message: "Request failed (HTTP 422)" });
+});

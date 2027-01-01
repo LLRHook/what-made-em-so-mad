@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import io
 import json
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 
+from app.db.database import connection
 from app.services.analysis import AudioWindow
 from app.services.analysis import ExpressionSample
 from app.services.analysis import IdentityArtifacts
@@ -14,6 +16,7 @@ from app.services.analysis import StreamerCandidate
 from app.services.analysis import VadInterval
 from app.services.analysis import _embedding_similarity
 from app.services.ffprobe import ProbedMetadata
+from app.services.videos import list_videos
 
 
 @pytest.fixture
@@ -58,6 +61,90 @@ def analysis_video(client, monkeypatch: pytest.MonkeyPatch) -> str:
     res = client.post("/api/videos", files={"file": ("vod.mp4", io.BytesIO(b"fake-video"), "video/mp4")})
     assert res.status_code == 201, res.text
     return res.json()["video_id"]
+
+
+@pytest.fixture
+def selection(client, analysis_video) -> dict:
+    event = client.get(f"/api/videos/{analysis_video}/timeline").json()["activity_events"][0]
+    with connection() as conn:
+        conn.execute("UPDATE activity_events SET start_seconds = 5, end_seconds = 10 WHERE id = ?", (event["id"],))
+    return {"id": event["id"], "job_id": event["job_id"], "start_seconds": 5.0, "end_seconds": 10.0}
+
+
+def test_read_selected_transcript_returns_only_overlaps(client, analysis_video, selection, monkeypatch) -> None:
+    with connection() as conn:
+        conn.executemany(
+            """
+            INSERT INTO transcript_segments (id, video_id, start_seconds, end_seconds, text, source, created_at)
+            VALUES (?, ?, ?, ?, ?, 'imported', '2026-01-01T00:00:00Z')
+            """,
+            [
+                ("before", analysis_video, 2, 5, "before"),
+                ("right", analysis_video, 9, 12, "right"),
+                ("left", analysis_video, 4, 6, "left"),
+                ("c", analysis_video, 6, 7, "¡Luz!"),
+                ("a", analysis_video, 6, 7, "三"),
+                ("b", analysis_video, 6, 7, "¡Luz!"),
+                ("after", analysis_video, 10, 11, "after"),
+            ],
+        )
+    statements = []
+
+    @contextmanager
+    def trace_connection():
+        with connection() as conn:
+            conn.set_trace_callback(statements.append)
+            yield conn
+
+    monkeypatch.setattr("app.services.selected_transcript.connection", trace_connection)
+    monkeypatch.setattr("app.services.diagnostics.storage_usage", lambda: pytest.fail("unrelated storage scan"))
+    monkeypatch.setattr("app.services.diagnostics.probe_capabilities", lambda: pytest.fail("unrelated probe"))
+    result = client.post(f"/api/videos/{analysis_video}/transcript/selection", json=selection)
+    assert result.status_code == 200, result.text
+    assert result.headers["cache-control"] == "no-store"
+    assert len(statements) == 1 and statements[0].lstrip().startswith("SELECT")
+    assert result.json() == {
+        "video_id": analysis_video, "event": selection,
+        "transcripts": [
+            {"video_id": analysis_video, "start_seconds": start, "end_seconds": end, "text": text}
+            for start, end, text in [(4, 6, "left"), (6, 7, "¡Luz!"), (6, 7, "三"), (6, 7, "¡Luz!"), (9, 12, "right")]
+        ],
+    }
+
+
+def test_silent_selection_preserves_timeline(client, analysis_video, selection) -> None:
+    base = f"/api/videos/{analysis_video}"
+    before = client.get(f"{base}/timeline").json()
+    result = client.post(f"{base}/transcript/selection", json=selection)
+    assert result.status_code == 200, result.text
+    assert result.json() == {"video_id": analysis_video, "event": selection, "transcripts": []}
+    assert client.get(f"{base}/timeline").json() == before
+
+
+def test_reject_mismatched_transcript_selection(client, analysis_video, selection) -> None:
+    path = f"/api/videos/{analysis_video}/transcript/selection"
+    for change in ({"job_id": "old"}, {"id": "unknown"}, {"start_seconds": 4.999}, {"end_seconds": 10.001}):
+        stale = client.post(path, json={**selection, **change})
+        assert stale.status_code == 400, stale.text
+        assert "Refresh" in stale.json()["detail"]["message"]
+    assert client.post("/api/videos/other/transcript/selection", json=selection).status_code == 400
+    assert client.post(path, json={**selection, "end_seconds": 5}).status_code == 400
+    assert client.post(path, json={**selection, "start_seconds": -1}).status_code == 422
+
+
+def test_reject_transcript_selection_after_reanalysis(client, analysis_video, selection, monkeypatch) -> None:
+    base = f"/api/videos/{analysis_video}"
+    created_at = client.get(f"{base}/timeline").json()["job"]["created_at"]
+    monkeypatch.setattr("app.services.analysis._now_iso", lambda: created_at)
+    new_job = client.post(f"{base}/analyze?force=true").json()["job"]
+    assert new_job["id"] != selection["job_id"]
+    assert new_job["created_at"] == created_at
+    assert client.get(f"{base}/timeline").json()["job"]["id"] == new_job["id"]
+    assert client.post(f"{base}/analyze").json()["job"]["id"] == new_job["id"]
+    assert list_videos()[0].latest_job.id == new_job["id"]
+    stale = client.post(f"{base}/transcript/selection", json=selection)
+    assert stale.status_code == 400, stale.text
+    assert "Refresh" in stale.json()["detail"]["message"]
 
 
 def test_upload_creates_automatic_timeline(client, analysis_video) -> None:
@@ -141,9 +228,11 @@ def test_analysis_job_autostarts_in_background(client, analysis_video) -> None:
     assert fetched.json()["status"] == "complete"
 
 
-def test_worker_runs_oldest_queued_analysis_job(client, analysis_video) -> None:
+def test_worker_runs_oldest_queued_analysis_job(client, analysis_video, monkeypatch) -> None:
+    monkeypatch.setattr("app.services.analysis._now_iso", lambda: "2026-12-01T00:00:00Z")
     first = client.post(f"/api/videos/{analysis_video}/analysis-jobs?force=true&autostart=false").json()
     second = client.post(f"/api/videos/{analysis_video}/analysis-jobs?force=true&autostart=false").json()
+    assert first["created_at"] == second["created_at"]
 
     completed = run_next_analysis_job()
     assert completed is not None

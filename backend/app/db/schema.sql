@@ -129,6 +129,7 @@ CREATE TABLE IF NOT EXISTS clips (
     suggestion_reason TEXT,
     accepted          INTEGER NOT NULL DEFAULT 0,
     status            TEXT    NOT NULL CHECK (status IN ('draft','exporting','exported','failed')),
+    export_started_ns INTEGER,
     output_path       TEXT,
     error_message     TEXT,
     created_at        TEXT    NOT NULL

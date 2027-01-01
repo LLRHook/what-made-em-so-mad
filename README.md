@@ -18,6 +18,7 @@ What works today:
 - Queued in-process analysis jobs with stage/percent progress, job inspection, explicit run, cancellation, and partial timeline diagnostics for cancelled or failed jobs.
 - A simple `scripts/run_worker.py` worker that claims queued analysis jobs from SQLite and runs them outside the API request path.
 - Saved diagnostics bundles with ROI overlay specs, identity artifact refs, mask refs, VAD/expression summaries, loudness samples, and fusion contribution traces.
+- [Transcript and WebVTT downloads](#export-highlight-subtitles-offline) from the timeline or a saved diagnostics file.
 - Timeline filtering, click-to-seek review, segment edit/split/merge/delete APIs, and feedback export.
 - Manual and suggested clip drafts, single export, and batch export via ffmpeg (stream-copy when possible), with JSON batch manifests.
 - JSON fixture evaluation runs with precision/recall/F1, boundary error, false-positive, and top-K metrics, including a packaged nine-scenario baseline set that runs without user uploads.
@@ -38,7 +39,7 @@ Still planned or model-dependent (tracked in [features.md](features.md)):
  Vite dev server (launcher-chosen port)               scripts/run_worker.py
    |  proxies /api/* ----------------------+            (claims queued jobs)
    v                                       v                    |
- React 18 + TypeScript SPA          FastAPI backend (uvicorn)   |
+ React 19 + TypeScript SPA          FastAPI backend (uvicorn)   |
                                            |                    |
                                            +--------+-----------+
                                                     v
@@ -57,7 +58,7 @@ Still planned or model-dependent (tracked in [features.md](features.md)):
 | Analysis | OpenCV (headless), optional faster-whisper / SFace / YuNet assets |
 | Media tooling | ffmpeg + ffprobe (subprocess), optional yt-dlp |
 | Worker | `scripts/run_worker.py` (same venv, SQLite job claim) |
-| Frontend | React 18, TypeScript 5, Vite 5, react-router 6 |
+| Frontend | React 19.3.1, TypeScript 7.1.2, Vite 8.4.6, React Router 8.5.5 |
 | Tests | pytest + pytest-asyncio (backend), Vitest + Testing Library (frontend) |
 | Deploy | systemd + Caddy or nginx on a VPS (`deploy/`) |
 
@@ -66,7 +67,7 @@ Still planned or model-dependent (tracked in [features.md](features.md)):
 ```
 backend/   FastAPI app, SQLite schema, services, tests
 frontend/  React + Vite + TypeScript app
-scripts/   dev launchers, check_system.py, run_worker.py
+scripts/   dev launchers, check_system.py, run_worker.py, export_highlights.py
 deploy/    systemd unit, Caddy/nginx configs, VPS install script
 docs/      setup, licenses, architecture
 data/      runtime artifacts (gitignored)
@@ -76,7 +77,7 @@ models/    model checkpoints (gitignored)
 ## Prerequisites
 
 - Python 3.12+
-- Node LTS (v20+) and npm
+- Node 24.15+ on the 24.x line and npm for the frontend (see the [supported versions](frontend/package.json))
 - `ffmpeg` + `ffprobe` on PATH — optional for boot, required for any real ingestion
 - Optional: `yt-dlp` (URL import), `faster-whisper` (transcription), OpenCV YuNet/SFace ONNX assets under `models/opencv/` (face re-identification)
 
@@ -104,6 +105,84 @@ python scripts/run_worker.py        # loop forever
 python scripts/run_worker.py --once # process at most one job
 ```
 
+## Cut a highlight
+
+Play a local video. Pause at each boundary and choose **Mark start** or
+**Mark end**. The adjacent **Go** buttons return to those positions. You
+can type a time in seconds to adjust a marker. Marking a position leaves
+the other fields alone and does not write a file.
+
+For a clip with subtitles, select a timeline event and choose **Use as clip**.
+This fills both markers and enables **Precise trim**, which re-encodes the
+marked range without extra footage. Keep those times unchanged and choose
+**Export clip**. The download appears beside the editor and stays available
+in the clip list when you return. Download the subtitles from that same
+event. If the clip list fails to update, choose **Refresh list** to retry
+without making another clip.
+
+Turn **Precise trim** off to restore your pre-roll and post-roll settings.
+The faster stream-copy mode can cut at a nearby keyframe.
+
+### Review saved clips
+
+Open **Manage** beside a clip to rename, accept, undo acceptance or delete
+it. Deleting removes the clip and its exported file after confirmation.
+Acceptance records a review decision. **Export draft clips** exports every
+draft, including ones you have not accepted. Drafts and retries use the
+current precise trim or padding settings. Each saved clip keeps its own
+start and end points.
+
+If a clip fails during a batch, the others can finish. Check the message
+under the failed row and use **Retry export** on that row. If the server
+stopped during an export, allow 15 minutes from its start before retrying.
+Don't run an old server against the same data directory during the upgrade.
+Startup adds a nullable export timestamp to existing clip databases.
+
+## Export highlight subtitles offline
+
+### Download a single selection
+
+Open a project's timeline and select an activity bar or row. Under **Selected
+highlight**, choose **Download subtitles (.vtt)** for ClipFlow or another
+WebVTT importer, or **Download transcript (.txt)** for plain text. Align the
+subtitle track with the selected cut before any pre-roll. Each download
+checks the current job and timestamps in local storage and fetches only the
+overlapping transcript lines. No diagnostics report or media scan is needed.
+If none overlap, the inspector explains why there is no file. Refresh the
+timeline if the saved job or event boundaries have changed.
+
+### Export several selections from a file
+
+Start with a saved `*.diagnostics.json` bundle from the existing diagnostics
+export, or a saved diagnostics response. Use the file containing
+`timeline.job`, `timeline.activity_events` and `transcripts`. The small export
+receipt only points to that file via `artifact_path`. Keep the original bundle
+private because it can include local paths and identity details.
+
+From the repository root, use Python 3.12+ to list measured moments. Substitute
+IDs from the listing and repeat `--event` for each highlight you want.
+
+```sh
+python scripts/export_highlights.py session.diagnostics.json --list
+python scripts/export_highlights.py session.diagnostics.json --event A --event B --out selections
+```
+
+The command uses only the Python standard library. It reads the supplied JSON
+without starting the app, opening media, running transcription or using the
+network. Choose a **new** output directory. In selection order, each event gets
+a UTF-8 pair such as `highlight-001.txt` and `highlight-001.vtt`. Import the VTT
+at the start of the matching cut, before adding any pre-roll. The file
+`highlights.json` maps each pair to its video, job, event, label, original
+times, relative cue milliseconds and available source and confidence fields.
+
+Cues use the event start as time zero. A line spanning 9–11 s in a 10–13 s
+highlight appears at 0–1 s. A line ending at 10 s or starting at 13 s is
+excluded. Each intersecting line keeps its full text, including repeats and
+overlaps. Lines are ordered by source start, with input order breaking ties.
+WebVTT rounds to milliseconds within the cut, reserving at least 1 ms for
+each positive overlap. Events shorter than 1 ms are rejected. Zero matches
+produce empty text and a header-only VTT, reported as `0 cues`.
+
 ## Build & test
 
 Backend (from `backend/`, venv at `backend/.venv`):
@@ -111,14 +190,14 @@ Backend (from `backend/`, venv at `backend/.venv`):
 ```pwsh
 python -m venv .venv ; .venv\Scripts\Activate.ps1   # first time
 pip install -e .[dev]                               # first time
-python -m pytest                                    # 80 tests
+python -m pytest                                    # see VERIFICATION.md for suite counts
 ```
 
 Frontend (from `frontend/`):
 
 ```pwsh
-npm install        # first time
-npm run test       # 29 tests (Vitest)
+npm ci             # install from the lockfile
+npm run test       # Vitest, see VERIFICATION.md for suite counts
 npm run typecheck  # tsc --noEmit
 npm run build      # production bundle into dist/
 ```
@@ -150,6 +229,7 @@ All routes live under `/api`. Route groups (see `backend/app/api/`):
 - `/api/system/*` — `capabilities`, `setup`, `storage` diagnostics.
 - `/api/videos` — list/upload, `from-url` import, per-video metadata, rename, delete, clips, suggested clips, cleanup, source stream, thumbnails.
 - `/api/videos/{id}/analysis-jobs`, `/api/analysis-jobs/{id}/*` — queue, inspect, run, cancel analysis; per-job timeline/VAD/expression features.
+- `POST /api/videos/{id}/transcript/selection` reads saved cues that overlap the current event. Send `id`, `job_id`, `start_seconds` and `end_seconds` from the timeline. An outdated selection returns 400. A silent event returns an empty list.
 - `/api/videos/{id}/roi-candidates`, `streamer-profile`, `transcript`, `transcribe`, `feedback-export`, `diagnostics` — ROI review, manual confirmation, transcripts, diagnostics bundles.
 - `/api/activity-events/*` — edit, split, merge, delete timeline segments.
 - `/api/clips/*` — drafts, export, batch export, download.

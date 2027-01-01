@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { TimelineResponse, VideoSummary } from "../api/types";
 import { TimelineShell } from "../components/TimelineShell";
@@ -84,5 +84,46 @@ describe("TimelineShell", () => {
     render(<TimelineShell video={baseVideo} timeline={baseTimeline} currentTime={9999} onReanalyze={vi.fn()} />);
     const fill = screen.getByTestId("track-fill") as HTMLElement;
     expect(fill.style.width).toBe("100%");
+  });
+});
+
+describe("Playback updates", () => {
+  it("updates only the cursor, then removes its listeners", () => {
+    const player = document.createElement("video");
+    const remove = vi.spyOn(player, "removeEventListener");
+    const read = vi.fn(() => "talking");
+    const event = { ...baseTimeline.activity_events[0], get label() { return read(); } };
+    const view = render(
+      <TimelineShell video={baseVideo} timeline={{ ...baseTimeline, activity_events: [event] }}
+        playerRef={{ current: player }} onReanalyze={vi.fn()} />,
+    );
+    expect(read).toHaveBeenCalled();
+    read.mockClear();
+    for (let i = 1; i <= 45; i++) {
+      player.currentTime = i;
+      fireEvent.timeUpdate(player);
+    }
+    expect(screen.getByTestId("track-fill")).toHaveStyle({ width: "75%" });
+    expect(screen.getByText("0:45")).toBeInTheDocument();
+    player.currentTime = 30;
+    fireEvent.seeked(player);
+    expect(screen.getByTestId("track-fill")).toHaveStyle({ width: "50%" });
+    expect(read).not.toHaveBeenCalled();
+    view.unmount();
+    expect(remove).toHaveBeenCalledWith("timeupdate", expect.any(Function));
+    expect(remove).toHaveBeenCalledWith("seeked", expect.any(Function));
+  });
+
+  it("hands off the selected range without starting playback", () => {
+    const choose = vi.fn();
+    const seek = vi.fn();
+    render(<TimelineShell video={baseVideo} timeline={baseTimeline} onReanalyze={vi.fn()}
+      onSeek={seek} onUseRange={choose} />);
+    fireEvent.click(screen.getByRole("button", { name: "Use as clip" }));
+    expect(choose).toHaveBeenCalledWith(10, 20);
+    expect(seek).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText("talking"));
+    expect(screen.getByText("No highlights match these filters.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Use as clip" })).toBeNull();
   });
 });

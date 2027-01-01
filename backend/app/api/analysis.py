@@ -21,6 +21,8 @@ from app.domain.models import (
     TranscriptionGenerateRequest,
     TranscriptImportRequest,
     TranscriptSegmentResponse,
+    TranscriptSelection,
+    SelectedTranscript,
     ActivityEventResponse,
     VadSegmentResponse,
 )
@@ -46,6 +48,7 @@ from app.services.analysis import (
     split_activity_event,
     update_activity_event,
 )
+from app.services.selected_transcript import select_transcript
 from app.services.diagnostics import build_diagnostics_response, export_diagnostics_bundle
 
 router = APIRouter(prefix="/api", tags=["analysis"])
@@ -153,6 +156,13 @@ def confirm_streamer(video_id: str, body: StreamerConfirmRequest) -> StreamerPro
 @router.get("/videos/{video_id}/transcript", response_model=list[TranscriptSegmentResponse])
 def read_transcript(video_id: str) -> list[TranscriptSegmentResponse]:
     return list_transcript_segments(video_id)
+
+
+@router.post("/videos/{video_id}/transcript/selection", response_model=SelectedTranscript)
+def read_selected_transcript(video_id: str, body: TranscriptSelection, response: Response) -> SelectedTranscript:
+    """Validate the displayed timeline selection without starting or editing an analysis."""
+    response.headers["Cache-Control"] = "no-store"
+    return select_transcript(video_id, body)
 
 
 @router.post("/videos/{video_id}/transcript", response_model=list[TranscriptSegmentResponse], status_code=201)

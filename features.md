@@ -267,23 +267,6 @@ Priority guide: crit / high / med / low.
 - **Out of scope:** re-analysis-preserves-edits policy (backend FR-3.2 stretch).
 - **Status:** open
 
-### [FEAT-011] Clip management UI (downloads, accept / rename / delete, error display)
-- [ ] **Priority:** med
-- **Area:** frontend
-- **File(s):** frontend/src/routes/TimelineEditorPage.tsx, frontend/src/components/, frontend/src/api/client.ts
-- **Why:** SRS FR-6.6 / PLAN P3-1(4). Clip drafts can be accepted/renamed/deleted
-  and downloaded via the backend, and clips carry an `error_message`, but the UI
-  surfaces none of it.
-- **Approach:** a clip list with download links, accept/rename/delete actions, and
-  per-clip error display; refresh after each action.
-- **Library / dependency notes:** none — endpoints exist.
-- **Acceptance criteria:**
-  - Clips list with working download links; accept/rename/delete work; failed
-    exports show their `error_message`.
-- **Test plan:** component tests for list render, actions, and error display.
-- **Out of scope:** depends on BUG-016 for the backend recovery behaviour.
-- **Status:** open
-
 ### [FEAT-012] URL import UI
 - [ ] **Priority:** med
 - **Area:** frontend
@@ -375,22 +358,6 @@ Priority guide: crit / high / med / low.
   Phase 0/1 analysis fixes (BUG-010, BUG-015, BUG-025) to avoid churn collisions.
 - **Status:** open
 
-### [FEAT-017] Isolate timeline playhead rendering
-- [ ] **Priority:** low
-- **Area:** frontend
-- **File(s):** frontend/src/components/TimelineShell.tsx, frontend/src/components/Player.tsx
-- **Why:** SRS NFR-P4 / PLAN P3-7. The timeline page re-renders fully ~4×/s during
-  playback (on every `timeupdate`), wasting work and harming responsiveness.
-- **Approach:** isolate the playhead/cursor into its own component/subscription so
-  `timeupdate` does not re-render the whole editor.
-- **Library / dependency notes:** none.
-- **Acceptance criteria:**
-  - Playback no longer re-renders the full page each tick (verified via render
-    instrumentation or a memoization test).
-- **Test plan:** a render-count component test around the playhead.
-- **Out of scope:** broader timeline virtualization.
-- **Status:** open
-
 ### [FEAT-018] Consolidate duplicate `sha256_file` onto `services/hashing.py`
 - [ ] **Priority:** low
 - **Area:** analysis
@@ -429,4 +396,119 @@ Priority guide: crit / high / med / low.
 
 ## Shipped
 
-_None yet. Tracker starts as of 2026-06-11._
+### [FEAT-011] Clip management UI (downloads, accept / rename / delete, error display)
+- [x] **Priority:** med
+- **Area:** frontend
+- **File(s):** frontend/src/routes/TimelineEditorPage.tsx, frontend/src/components/, frontend/src/api/client.ts
+- **Why:** SRS FR-6.6 / PLAN P3-1(4). Clip drafts can be accepted/renamed/deleted
+  and downloaded via the backend, and clips carry an `error_message`, and the UI
+  still needs the remaining actions and per-clip errors. BUG-038 added
+  persistent download links to the saved clip list.
+- **Approach:** a clip list with download links, accept/rename/delete actions, and
+  per-clip error display; refresh after each action.
+- **Library / dependency notes:** none — endpoints exist.
+- **Acceptance criteria:**
+  - Clips list with working download links; accept/rename/delete work; failed
+    exports show their `error_message`.
+- **Test plan:** component tests for list render, actions, and error display.
+- **Out of scope:** depends on BUG-016 for the backend recovery behaviour.
+- **Implementation:** Open Manage for any saved clip. Review errors and labels,
+  edit the title, accept or undo, export, retry or confirm deletion.
+  Download directly from the list. Verified rename and acceptance after
+  exporting a real fixture in Chromium, WebKit and Firefox.
+
+### [FEAT-017] Isolate timeline playhead rendering
+- [x] **Priority:** low
+- **Area:** frontend
+- **File(s):** frontend/src/components/TimelineShell.tsx, frontend/src/components/Player.tsx
+- **Why:** SRS NFR-P4 / PLAN P3-7. The timeline page re-renders fully ~4×/s during
+  playback (on every `timeupdate`), wasting work and harming responsiveness.
+- **Approach:** isolate the playhead/cursor into its own component/subscription so
+  `timeupdate` does not re-render the whole editor.
+- **Library / dependency notes:** none.
+- **Acceptance criteria:**
+  - Playback no longer re-renders the full page each tick (verified via render
+    instrumentation or a memoization test).
+- **Test plan:** a render-count component test around the playhead.
+- **Out of scope:** broader timeline virtualization.
+- **Implementation:** Only the playback clock and cursor subscribe to video
+  position changes. Verified by component tests and 64 consecutive ticks
+  on a 700-event timeline with no reads of event labels or the page title.
+
+### [FEAT-023] Set a clip boundary from the player
+- [x] **Priority:** med
+- **Area:** frontend
+- **File(s):** frontend/src/components/ClipRangeForm.tsx, frontend/src/routes/TimelineEditorPage.tsx
+- **Why:** An editor should be able to mark the beginning and end without
+  copying a timestamp by hand or losing a carefully chosen start during playback.
+- **Approach:** Read the current position on an explicit button press.
+  Preserve the other fields and offer a quick return to each marker.
+  A selected highlight can also populate the clip range in one step and
+  select a precise trim. This uses the existing re-encode option with no
+  padding to keep the video aligned with the highlight subtitles.
+- **Library / dependency notes:** Use the existing video element.
+- **Acceptance criteria:** Both positions are editable to millisecond precision.
+  A mark never exports media. Playback leaves all existing fields alone.
+- **Test plan:** Check keyboard operation, seek, validation, busy state and
+  submission in the component suite. Exercise the editor with synthetic media.
+- **Out of scope:** A new rendering backend.
+- **Implementation:** Mark either boundary, jump back or load a highlight.
+  Verified a 96-frame cut with matching subtitle downloads in Chromium,
+  WebKit and Firefox using a generated 30-second video.
+
+### [FEAT-024] Bring the editor up to date with React Router and TypeScript
+- [x] **Priority:** med
+- **Area:** frontend, tooling
+- **File(s):** frontend/package*.json, frontend/src, README.md
+- **Why:** Keep the local editor on supported tooling while preserving
+  bookmarks to projects and individual timelines.
+- **Approach:** Migrate the declarative routes through v7 and v8. Verify
+  the native TypeScript compiler with the existing Vite build.
+- **Library / dependency notes:** Use the router's own React package.
+- **Acceptance criteria:** A clean install builds the SPA. Opening a timeline,
+  navigating and using Back retain the expected route and selected project.
+- **Test plan:** Run the component suite at each router version, then verify
+  the production bundle with synthetic project responses in three browsers.
+- **Out of scope:** Server-side rendering or new route URLs.
+- **Implementation:** Replaced the DOM compatibility package with the
+  declarative React Router 8.5.5 API. Both the 7.18.8 and 8.5.5 builds ran
+  37 tests with TypeScript 7.1.2. Verified the timeline deep link, Projects
+  navigation and Back with Chromium, WebKit and Firefox.
+
+### [FEAT-022] Load just the transcript for a selected highlight
+- [x] **Priority:** high
+- **Area:** api, frontend, tests
+- **File(s):** backend/app/{api/analysis.py,services/selected_transcript.py,domain/models.py}, backend/tests/test_analysis_api.py, frontend/src/{api,components/HighlightDownload.tsx,highlights.ts,__tests__/HighlightDownload.test.tsx}
+- **Why:** Saving a few seconds of subtitles currently reads the whole diagnostics report, probes capabilities and totals every stored file.
+- **Approach:** Accept the displayed event, job and time range in one request. Match the most recent timeline and return only overlapping captions from one SQLite snapshot.
+- **Library / dependency notes:** Use the existing SQLite connection and FastAPI models.
+- **Acceptance criteria:** Reject stale selections. Leave empty windows empty. Preserve exact client and command-line output and keep older diagnostic calls unchanged.
+- **Test plan:** Exercise window edges, changed selections and silent intervals with the API fixture. Verify the saved files in the browser against the CLI.
+- **Out of scope:** No new analysis, provider calls or video cutting.
+- **Implementation:** The inspector sends the displayed event identity and boundaries to a read-only API. One SQLite query checks the latest automatic analysis and selects its overlapping transcript lines. The browser writes only the selected cut and handles empty results and changed timelines.
+
+### [FEAT-021] Download a selected highlight from the timeline
+- [x] **Priority:** med
+- **Area:** frontend, tooling
+- **File(s):** frontend/package*.json, frontend/src/, backend/tests/test_highlights.py, fixtures/
+- **Why:** Move a measured moment into a subtitle editor without copying a diagnostics bundle.
+- **Approach:** Generate UTF-8 downloads on demand in the event inspector using a saved analysis and a shared CLI fixture.
+- **Library / dependency notes:** React 19, Vite 8 and compatible test tooling on Node 24. Native browser downloads.
+- **Acceptance criteria:** Relative WebVTT and plain text match the CLI. Stale selections cannot download another event.
+- **Test plan:** Shared fictional examples, inspector tests, production build and a local browser download.
+- **Out of scope:** Media processing, inference and provider changes.
+- **Implementation:** The event inspector checks the current job and time range against the latest timeline (FEAT-022), then downloads a text or WebVTT Blob. The CLI and browser tests share one fictional file with expected UTF-8 output.
+
+### [FEAT-020] Export highlight transcripts and WebVTT from saved diagnostics
+- [x] **Priority:** med
+- **Area:** tooling, analysis
+- **File(s):** scripts/export_highlights.py, backend/app/services/highlights.py, backend/tests/test_highlights.py, README.md
+- **Why:** Reuse measured timeline events in an editor without sharing a diagnostics bundle.
+- **Approach:** List activity events, select IDs and clip saved transcript cues to each event on its own clock.
+- **Library / dependency notes:** Python standard library only.
+- **Acceptance criteria:**
+  - Export UTF-8 text, WebVTT and source metadata for one or more events.
+  - Preserve overlapping and repeated lines, guard boundaries and refuse overwrites.
+- **Test plan:** Exercise the CLI on fictional diagnostics and check exact text, timestamps and failure cases.
+- **Out of scope:** Media processing, transcription, UI and network access.
+- **Implementation:** The standalone exporter reads diagnostics, clips transcript intervals to selected events and writes a numbered pair per cut with a shared JSON manifest.

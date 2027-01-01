@@ -153,6 +153,14 @@ export type TranscriptSegment = {
   created_at: string;
 };
 
+export type TranscriptSelection = Pick<ActivityEvent, "id" | "job_id" | "start_seconds" | "end_seconds">;
+
+export type SelectedTranscript = {
+  video_id: string;
+  event: TranscriptSelection;
+  transcripts: Pick<TranscriptSegment, "video_id" | "start_seconds" | "end_seconds" | "text">[];
+};
+
 export type VadSegment = {
   id: string;
   job_id: string;

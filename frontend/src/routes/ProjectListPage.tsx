@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import { ApiCallError, api } from "../api/client";
 import type { VideoListEntry, VideoLatestJob } from "../api/types";
 

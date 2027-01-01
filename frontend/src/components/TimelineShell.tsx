@@ -1,13 +1,50 @@
-import { useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState, type RefObject } from "react";
 import type { ActivityEvent, TimelineResponse, TrackSegment, VideoSummary } from "../api/types";
+import { HighlightDownload } from "./HighlightDownload";
 
-type Props = {
+type Props = PlaybackProps & {
   video: VideoSummary;
   timeline: TimelineResponse | null;
-  currentTime: number;
+  onUseRange?: (start: number, end: number) => void;
+  busy?: boolean;
+  analyzing?: boolean;
+  timelineError?: string | null;
+  onRefresh?: () => void;
   onReanalyze: () => void;
   onSeek?: (seconds: number) => void;
 };
+
+type PlaybackProps = {
+  currentTime?: number;
+  playerRef?: RefObject<HTMLVideoElement | null>;
+};
+
+function Playhead({ playerRef, currentTime = 0, duration }: PlaybackProps & { duration: number }) {
+  const [position, setPosition] = useState(0);
+
+  // Playback never needs to render the activity list or rewrite a draft.
+  useEffect(() => {
+    const player = playerRef?.current;
+    if (!player) return;
+    const read = () => setPosition(Number.isFinite(player.currentTime) ? player.currentTime : 0);
+    const events = ["loadedmetadata", "timeupdate", "seeked", "emptied"];
+    events.forEach((name) => player.addEventListener(name, read));
+    read();
+    return () => events.forEach((name) => player.removeEventListener(name, read));
+  }, [playerRef]);
+
+  const time = playerRef ? position : currentTime;
+  return (
+    <div className="playhead">
+      <div className="track" aria-hidden="true">
+        <div className="track-fill" style={{ width: `${percent(time, duration)}%` }} data-testid="track-fill" />
+      </div>
+      <p className="cursor">
+        <strong>{formatTime(time)}</strong> / {formatTime(duration)}
+      </p>
+    </div>
+  );
+}
 
 function formatTime(seconds: number | null | undefined): string {
   if (seconds == null || Number.isNaN(seconds)) return "--:--";
@@ -95,7 +132,7 @@ function TrackBar({ segment, duration }: { segment: TrackSegment; duration: numb
   );
 }
 
-function EventBar({
+const EventBar = memo(function EventBar({
   event,
   duration,
   selected,
@@ -127,21 +164,44 @@ function EventBar({
     >
       {canShowLabel ? (
         <>
-          <span className="segment-name">{event.label}</span>
-          <span className="segment-confidence">{confidence(event.confidence)}</span>
+          <span className="segment-name">{event.label}</span>{" "}
+          <span className="segment-confidence">({confidence(event.confidence)})</span>
         </>
       ) : null}
     </button>
   );
-}
+});
 
-export function TimelineShell({ video, timeline, currentTime, onReanalyze, onSeek }: Props) {
+const EventRow = memo(function EventRow({
+  event, selected, onSelect,
+}: {
+  event: ActivityEvent;
+  selected: boolean;
+  onSelect: (event: ActivityEvent) => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={selected ? "segment-list-row is-selected" : "segment-list-row"}
+      aria-pressed={selected}
+      onClick={() => onSelect(event)}
+    >
+      <span>{formatRange(event.start_seconds, event.end_seconds)}</span>
+      <span className={`segment-dot label-${slug(event.label)}`} aria-hidden="true" />
+      <span>{event.label}</span>
+      <span>{confidence(event.confidence)}</span>
+    </button>
+  );
+});
+
+export function TimelineShell({
+  video, timeline, currentTime, playerRef, onReanalyze, onSeek, onUseRange, busy, analyzing, timelineError, onRefresh,
+}: Props) {
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [hiddenLabels, setHiddenLabels] = useState<Set<string>>(new Set());
   const [minConfidence, setMinConfidence] = useState(0);
   const [reviewOnly, setReviewOnly] = useState(false);
   const duration = video.duration_seconds ?? 0;
-  const cursorPct = percent(currentTime, duration);
   const profileLabel = stringField(timeline?.streamer_profile?.prompt.label, "candidate");
   const allActivityEvents = timeline?.activity_events ?? [];
   const labels = useMemo(() => Array.from(new Set(allActivityEvents.map((event) => event.label))).sort(), [allActivityEvents]);
@@ -158,10 +218,10 @@ export function TimelineShell({ video, timeline, currentTime, onReanalyze, onSee
   const selectedEvent = activityEvents.find((event) => event.id === selectedEventId) ?? activityEvents[0] ?? null;
   const counts = useMemo(() => activityCounts(activityEvents), [activityEvents]);
 
-  function selectAndSeek(event: ActivityEvent) {
+  const selectAndSeek = useCallback((event: ActivityEvent) => {
     setSelectedEventId(event.id);
     onSeek?.(event.start_seconds);
-  }
+  }, [onSeek]);
 
   function toggleLabel(label: string) {
     setHiddenLabels((current) => {
@@ -189,14 +249,31 @@ export function TimelineShell({ video, timeline, currentTime, onReanalyze, onSee
     <section aria-labelledby="timeline-heading" className="timeline-shell">
       <div className="timeline-head">
         <h2 id="timeline-heading">Timeline</h2>
-        <button type="button" onClick={onReanalyze}>
-          Re-run analysis
-        </button>
+        <div className="timeline-commands">
+          {onRefresh && (
+            <button type="button" onClick={onRefresh} disabled={analyzing || busy}>Refresh timeline</button>
+          )}
+          <button type="button" onClick={onReanalyze} disabled={analyzing || busy}>
+            Re-run analysis
+          </button>
+        </div>
       </div>
+      {analyzing && <p className="note" role="status">Updating timeline…</p>}
+      {timelineError && <p className="error" role="alert">{timelineError}</p>}
+      {!timeline && !analyzing && !timelineError && (
+        <p className="note">No analysis yet. Run analysis to create a timeline.</p>
+      )}
+      {timeline && !analyzing && !timelineError && (
+        timeline.job.status === "queued" || timeline.job.status === "running"
+          ? <p className="note" role="status">Analysis {timeline.job.status}. Refresh the timeline to check again.</p>
+          : timeline.job.status !== "complete" && (
+            <p className="error" role="alert">
+              Analysis {timeline.job.status}. {timeline.job.error_message || "Run analysis to try again."}
+            </p>
+          )
+      )}
       <p className="meta">{formatVideoMeta(video)}</p>
-      <div className="track" role="presentation" aria-hidden="true">
-        <div className="track-fill" style={{ width: `${cursorPct}%` }} data-testid="track-fill" />
-      </div>
+      <Playhead key={video.id} currentTime={currentTime} playerRef={playerRef} duration={duration} />
       {video.thumbnails.length > 0 ? (
         <div className="thumbnail-strip" aria-label="Video thumbnails">
           {video.thumbnails.map((src) => (
@@ -205,14 +282,14 @@ export function TimelineShell({ video, timeline, currentTime, onReanalyze, onSee
         </div>
       ) : null}
       {timeline ? (
-          <div className="analysis-tracks" aria-label="Automated analysis timeline">
+        <div className="analysis-tracks" aria-label="Automated analysis timeline">
           <div className="timeline-filters" aria-label="Timeline filters">
             {labels.map((label) => (
               <label key={label}>
                 <input type="checkbox" checked={!hiddenLabels.has(label)} onChange={() => toggleLabel(label)} /> {label}
               </label>
             ))}
-            <label>
+            <label className="confidence-filter">
               Min confidence {Math.round(minConfidence * 100)}%
               <input
                 type="range"
@@ -261,30 +338,45 @@ export function TimelineShell({ video, timeline, currentTime, onReanalyze, onSee
               </span>
             ))}
           </div>
+          {!selectedEvent && (
+            <p className="note">No highlights match these filters.</p>
+          )}
           {selectedEvent ? (
             <div className="segment-inspector" aria-live="polite">
               <div className="segment-inspector-head">
                 <strong>{formatRange(selectedEvent.start_seconds, selectedEvent.end_seconds)}</strong>
                 <span className={`segment-badge label-${slug(selectedEvent.label)}`}>{selectedEvent.label}</span>
                 <span>{confidence(selectedEvent.confidence)} confidence</span>
+                {onUseRange && (
+                  <button
+                    type="button"
+                    className="use-range"
+                    disabled={busy}
+                    onClick={() => onUseRange(selectedEvent.start_seconds, selectedEvent.end_seconds)}
+                  >
+                    Use as clip
+                  </button>
+                )}
               </div>
               <p>{contextSummary(selectedEvent)}</p>
+              {timeline.job.video_id === video.id && selectedEvent.job_id === timeline.job.id && (
+                <HighlightDownload
+                  key={JSON.stringify([video.id, timeline.job.id, selectedEvent.id, selectedEvent.start_seconds, selectedEvent.end_seconds])}
+                  videoId={video.id}
+                  event={selectedEvent}
+                />
+              )}
             </div>
           ) : null}
           {activityEvents.length > 0 ? (
             <div className="segment-list" aria-label="Activity segment list">
               {activityEvents.map((event) => (
-                <button
+                <EventRow
                   key={event.id}
-                  type="button"
-                  className={selectedEvent?.id === event.id ? "segment-list-row is-selected" : "segment-list-row"}
-                  onClick={() => selectAndSeek(event)}
-                >
-                  <span>{formatRange(event.start_seconds, event.end_seconds)}</span>
-                  <span className={`segment-dot label-${slug(event.label)}`} aria-hidden="true" />
-                  <span>{event.label}</span>
-                  <span>{confidence(event.confidence)}</span>
-                </button>
+                  event={event}
+                  selected={selectedEvent?.id === event.id}
+                  onSelect={selectAndSeek}
+                />
               ))}
             </div>
           ) : null}
@@ -293,12 +385,7 @@ export function TimelineShell({ video, timeline, currentTime, onReanalyze, onSee
             {profileLabel}.
           </p>
         </div>
-      ) : (
-        <p className="note">Analyzing timeline...</p>
-      )}
-      <p className="cursor">
-        Cursor: <strong>{formatTime(currentTime)}</strong> / {formatTime(duration)}
-      </p>
+      ) : null}
     </section>
   );
 }

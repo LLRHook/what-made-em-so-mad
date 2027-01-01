@@ -8,6 +8,8 @@ import type {
   SetupResponse,
   StorageUsageResponse,
   TimelineResponse,
+  TranscriptSelection,
+  SelectedTranscript,
   VideoImportResponse,
   VideoListEntry,
   VideoSummary,
@@ -40,11 +42,23 @@ async function call<T>(input: string, init?: RequestInit): Promise<T> {
     } catch {
       /* ignore */
     }
-    const detail = (body as { detail?: { error?: string; message?: string; setup_hint?: string } } | null)?.detail;
+    const raw = (body as { detail?: unknown } | null)?.detail;
+    const detail = raw && typeof raw === "object" && !Array.isArray(raw)
+      ? raw as { error?: string; message?: string; setup_hint?: string }
+      : undefined;
+    const message = Array.isArray(raw)
+      ? raw.flatMap((issue) => {
+          if (typeof issue?.msg !== "string" || !issue.msg.trim()) return [];
+          const field = Array.isArray(issue.loc)
+            ? issue.loc.filter((key: unknown) => key !== "body" && (typeof key === "string" || typeof key === "number")).join(".")
+            : "";
+          return [field ? `${field}: ${issue.msg}` : issue.msg];
+        }).join(" · ")
+      : typeof raw === "string" ? raw : detail?.message;
     throw new ApiCallError({
       status: res.status,
       code: detail?.error ?? `http_${res.status}`,
-      message: detail?.message ?? res.statusText,
+      message: message || res.statusText || `Request failed (HTTP ${res.status})`,
       setupHint: detail?.setup_hint,
     });
   }
@@ -110,7 +124,17 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({}),
     }),
-  diagnostics: (id: string) => call<DiagnosticsResponse>(`/api/videos/${encodeURIComponent(id)}/diagnostics`),
+  selectedTranscript: (video: string, event: TranscriptSelection, signal?: AbortSignal) => {
+    const { id, job_id, start_seconds, end_seconds } = event;
+    return call<SelectedTranscript>(`/api/videos/${encodeURIComponent(video)}/transcript/selection`, {
+      method: "POST",
+      signal,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, job_id, start_seconds, end_seconds }),
+    });
+  },
+  diagnostics: (id: string) =>
+    call<DiagnosticsResponse>(`/api/videos/${encodeURIComponent(id)}/diagnostics`),
   exportDiagnostics: (id: string) =>
     call<DiagnosticsExportResponse>(`/api/videos/${encodeURIComponent(id)}/diagnostics/export`, { method: "POST" }),
   feedbackExport: (id: string) => call<{ video_id: string; annotations: Record<string, unknown>[] }>(`/api/videos/${encodeURIComponent(id)}/feedback-export`),

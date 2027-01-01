@@ -107,6 +107,11 @@ def ffmpeg_binary(*, which=shutil.which) -> str:
 
 
 def run_ffmpeg(args: list[str], *, runner=subprocess.run, timeout: int = 600) -> None:
-    proc = runner(args, capture_output=True, text=True, timeout=timeout, check=False)
+    try:
+        proc = runner(args, capture_output=True, text=True, timeout=timeout, check=False, errors="replace")
+    except subprocess.TimeoutExpired as exc:
+        raise FFmpegExecutionError(f"timed out after {timeout} seconds") from exc
+    except OSError as exc:
+        raise FFmpegExecutionError(f"could not run ffmpeg ({type(exc).__name__})") from exc
     if proc.returncode != 0:
         raise FFmpegExecutionError(proc.stderr or "")

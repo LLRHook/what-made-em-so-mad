@@ -3,7 +3,7 @@
 ## Required
 
 - **Python 3.12** — backend runtime.
-- **Node LTS** (≥ 18; 20+ recommended) — frontend tooling.
+- **Node 24.15+** on the 24.x line is recommended for the frontend. See [package.json](../frontend/package.json) for the supported Node ranges.
 
 ## Recommended
 
@@ -30,11 +30,19 @@ pytest -q
 uvicorn app.main:app --reload --port 8000
 ```
 
+The backend uses the [OpenCV headless 4.x wheel](https://pypi.org/project/opencv-python-headless/4.13.0.90/).
+We tested 4.13.0.90 and 4.14.0.94 on Windows. The regular headless 5.1.0.95
+wheel lacks both `cv2.CascadeClassifier` and the bundled Haar XML files that
+the current detector uses. Keep the 4.x constraint when updating packages.
+
+The development extra supplies pytest 9 and [Starlette's test client](https://www.starlette.io/testclient/)
+with HTTPX2. A production install can use `pip install .` without the test stack.
+
 ## Local frontend setup
 
 ```pwsh
 cd frontend
-npm install
+npm ci
 npm run test
 npm run dev
 ```

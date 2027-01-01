@@ -53,6 +53,10 @@ _MIGRATIONS: tuple[tuple[_Predicate, str], ...] = (
         "ALTER TABLE clips ADD COLUMN accepted INTEGER NOT NULL DEFAULT 0",
     ),
     (
+        lambda c: _column_missing(c, "clips", "export_started_ns"),
+        "ALTER TABLE clips ADD COLUMN export_started_ns INTEGER",
+    ),
+    (
         lambda c: _table_missing(c, "transcript_segments"),
         """
         CREATE TABLE IF NOT EXISTS transcript_segments (

@@ -289,21 +289,6 @@ VAD / fusion services), `worker` (queued-job runner), `frontend` (React app),
   and a subprocess-termination check.
 - **Status:** open
 
-### [BUG-016] Clip export not crash-recoverable; batch export aborts wholesale on timeout
-- [ ] **Severity:** med
-- **Area:** api
-- **File(s):** backend/app/services/clips.py:197-210, 233-262, backend/app/services/ffmpeg.py:109-112
-- **Observation:** clips committed as `exporting` before ffmpeg runs are stuck
-  permanently after a crash (re-export allowed only from `draft`/`failed`); batch
-  export catches only `AppError`, so a `subprocess.TimeoutExpired`/`OSError`
-  aborts the whole batch with a 500.
-- **Expected:** SRS FR-4.3 — a failed/interrupted export leaves the clip
-  recoverable; one timing-out clip fails alone and the batch continues.
-- **Repro / Notes:** PLAN P1-4, P1-5. Convert ffmpeg timeout to
-  `FFmpegExecutionError`; reset/allow re-export of stale `exporting`; per-clip
-  try/except in batch. Land with a "one clip times out, rest complete" test.
-- **Status:** open
-
 ### [BUG-017] Ingestion failure/race handling: dup-upload TOCTOU and probe-failure file leak
 - [ ] **Severity:** med
 - **Area:** api
@@ -334,58 +319,6 @@ VAD / fusion services), `worker` (queued-job runner), `frontend` (React app),
   reverse-proxy install step should match the chosen proxy.
 - **Status:** open
 
-### [BUG-019] Timeline fetch failure renders a permanent false "Analyzing timeline…"
-- [ ] **Severity:** med
-- **Area:** frontend
-- **File(s):** frontend/src/routes/TimelineEditorPage.tsx:36-42, frontend/src/components/TimelineShell.tsx:296-297
-- **Observation:** a failed timeline fetch renders a permanent, false
-  "Analyzing timeline..." with no error or retry.
-- **Expected:** SRS FR-3.3 — distinct "in progress", "failed", and "no analysis"
-  states, with a retry path on failure.
-- **Repro / Notes:** PLAN P2-3. Land with a component test for the error state.
-- **Status:** open
-
-### [BUG-020] Clip form validation holes and inconsistent pre/post-roll between single and batch export
-- [ ] **Severity:** med
-- **Area:** frontend
-- **File(s):** frontend/src/components/ClipRangeForm.tsx:20-33, frontend/src/routes/TimelineEditorPage.tsx:127-131,186-187
-- **Observation:** the clip form accepts `end > duration` (silently clamped
-  server-side), submits negative pre/post-roll (cryptic 422), coerces empty input
-  to `start=0`, and the prefill-from-playhead props are dead (seeded into
-  `useState` once at mount); batch export hardcodes 0/0 roll while single export
-  uses the form defaults (2/3) — inconsistent output the user can't see.
-- **Expected:** SRS FR-4.1, FR-4.4 — `validateRange` enforces `end ≤ duration`,
-  rolls `≥ 0`, rejects empty; a "Use playhead" button replaces the dead props;
-  single and batch export share the same roll settings.
-- **Repro / Notes:** PLAN P2-4, P2-5. Extend the existing `validateRange` tests.
-- **Status:** open
-
-### [BUG-021] Frontend destructive actions lack confirmation and busy guards
-- [ ] **Severity:** med
-- **Area:** frontend
-- **File(s):** frontend/src/routes/ImportPage.tsx:41-45, frontend/src/routes/TimelineEditorPage.tsx:82-95,141-152
-- **Observation:** drag-drop import bypasses the busy guard → concurrent uploads
-  (P2-6); "Delete thumbnails" is destructive with no confirmation and no busy
-  guard, and a failed export leaves an invisible orphan draft later swept into
-  batch export (P2-7).
-- **Expected:** SRS FR-6.2 — busy state prevents concurrent uploads through all
-  input paths; destructive actions confirm; the clip list refreshes in `finally`.
-- **Repro / Notes:** PLAN P2-6, P2-7. `if (busy) return;` in the drop handler;
-  confirm dialog + busy on cleanup.
-- **Status:** open
-
-### [BUG-022] FastAPI 422 validation arrays render as blank `http_422:` errors
-- [ ] **Severity:** med
-- **Area:** frontend
-- **File(s):** frontend/src/api/client.ts:43-49
-- **Observation:** the client expects a `{error, message}` detail object, so
-  FastAPI's 422 validation arrays produce a blank `http_422: ` error.
-- **Expected:** SRS § 5 — the client handles `Array.isArray(detail)` by joining
-  the `msg` fields into a readable message.
-- **Repro / Notes:** PLAN P2-8. Overlaps FEAT-019 (shared error formatter); land
-  with a client test for the array shape.
-- **Status:** open
-
 ### [BUG-023] Dev-script portability, player error handling, and check_system exit code
 - [ ] **Severity:** low
 - **Area:** tooling, frontend
@@ -410,18 +343,6 @@ VAD / fusion services), `worker` (queued-job runner), `frontend` (React app),
   index; store thumbnail names in the DB; cache storage usage.
 - **Repro / Notes:** PLAN P3-2. Coordinate the `kind` column with the migration
   work in BUG-027.
-- **Status:** open
-
-### [BUG-025] `_pcm16_rms` per-sample Python loop; stderr-drain pattern can deadlock
-- [ ] **Severity:** med
-- **Area:** analysis
-- **File(s):** backend/app/services/analysis.py:1985,1994-2004
-- **Observation:** `_pcm16_rms` is a per-sample Python loop over 16 kHz audio; the
-  stderr drain pattern around the audio subprocess can deadlock.
-- **Expected:** SRS NFR-P3 — vectorize RMS with `numpy.frombuffer`; use
-  `stderr=DEVNULL` (or a non-blocking drain).
-- **Repro / Notes:** PLAN P3-3. Re-run the nine-scenario evaluation baseline after
-  the change to confirm byte-identical metrics.
 - **Status:** open
 
 ### [BUG-026] `_update_job_params` read-modify-write race; responses leak server-internal paths
@@ -450,18 +371,6 @@ VAD / fusion services), `worker` (queued-job runner), `frontend` (React app),
   both migration changes land under one versioning scheme.
 - **Status:** open
 
-### [BUG-028] Second-granularity timestamps make claim ordering ties undefined (flaky FIFO test)
-- [ ] **Severity:** low
-- **Area:** worker, tests
-- **File(s):** backend/app/services/analysis.py, backend/tests/test_*worker*.py
-- **Observation:** `_now_iso()` truncates to seconds, so claim-order ties are
-  unspecified; `test_worker_runs_oldest_queued_analysis_job` asserts unguaranteed
-  FIFO and is flaky.
-- **Expected:** SRS NFR-R4 — deterministic `ORDER BY created_at, rowid` and/or
-  sub-second timestamps.
-- **Repro / Notes:** PLAN P3-6.
-- **Status:** open
-
 ### [BUG-029] Stale monkeypatch of `_detect_streamer_candidate` in analysis API tests
 - [ ] **Severity:** low
 - **Area:** tests
@@ -474,8 +383,120 @@ VAD / fusion services), `worker` (queued-job runner), `frontend` (React app),
 - **Repro / Notes:** PLAN P4-3.
 - **Status:** open
 
+---
+
+## Migrated to changelog
+
+Entries below have been ticked off and copied as a one-liner into `CHANGELOG.md`.
+They are kept here so each `BUG-NNN` stays resolvable.
+
+### [BUG-016] Clip export not crash-recoverable; batch export aborts wholesale on timeout
+- [x] **Severity:** med
+- **Area:** api
+- **File(s):** backend/app/services/clips.py:197-210, 233-262, backend/app/services/ffmpeg.py:109-112
+- **Observation:** clips committed as `exporting` before ffmpeg runs are stuck
+  permanently after a crash (re-export allowed only from `draft`/`failed`); batch
+  export catches only `AppError`, so a `subprocess.TimeoutExpired`/`OSError`
+  aborts the whole batch with a 500.
+- **Expected:** SRS FR-4.3 — a failed/interrupted export leaves the clip
+  recoverable; one timing-out clip fails alone and the batch continues.
+- **Repro / Notes:** PLAN P1-4, P1-5. Convert ffmpeg timeout to
+  `FFmpegExecutionError`; reset/allow re-export of stale `exporting`; per-clip
+  try/except in batch. Land with a "one clip times out, rest complete" test.
+- **Fix:** Convert runner failures to per-clip errors. A short SQLite
+  transaction claims each attempt. After 15 minutes a new attempt can
+  take over. Only the current attempt can publish a file or set an error.
+  Tested a timeout in the middle of a batch, stale and active exports,
+  an interrupted legacy row, late writes, failed publication and retry.
+
+### [BUG-019] Timeline fetch failure renders a permanent false "Analyzing timeline…"
+- [x] **Severity:** med
+- **Area:** frontend
+- **File(s):** frontend/src/routes/TimelineEditorPage.tsx:36-42, frontend/src/components/TimelineShell.tsx:296-297
+- **Observation:** a failed timeline fetch renders a permanent, false
+  "Analyzing timeline..." with no error or retry.
+- **Expected:** SRS FR-3.3 — distinct "in progress", "failed", and "no analysis"
+  states, with a retry path on failure.
+- **Repro / Notes:** PLAN P2-3. Land with a component test for the error state.
+- **Fix:** Distinguish a missing job from failed reads and pending,
+  failed, cancelled or blocked jobs. Refresh without forcing reanalysis.
+
+### [BUG-020] Clip form validation holes and inconsistent pre/post-roll between single and batch export
+- [x] **Severity:** med
+- **Area:** frontend
+- **File(s):** frontend/src/components/ClipRangeForm.tsx:20-33, frontend/src/routes/TimelineEditorPage.tsx:127-131,186-187
+- **Observation:** the clip form accepts `end > duration` (silently clamped
+  server-side), submits negative pre/post-roll (cryptic 422), coerces empty input
+  to `start=0`, and the prefill-from-playhead props are dead (seeded into
+  `useState` once at mount); batch export hardcodes 0/0 roll while single export
+  uses the form defaults (2/3) — inconsistent output the user can't see.
+- **Expected:** SRS FR-4.1, FR-4.4 — `validateRange` enforces `end ≤ duration`,
+  rolls `≥ 0`, rejects empty; a "Use playhead" button replaces the dead props;
+  single and batch export share the same roll settings.
+- **Repro / Notes:** PLAN P2-4, P2-5. Extend the existing `validateRange` tests.
+- **Fix:** Reject empty input, negative padding and ends past the
+  source duration. Share the same settings for creating, retrying and
+  batch exporting clips. FEAT-023 supplies explicit marker buttons.
+
+### [BUG-021] Frontend destructive actions lack confirmation and busy guards
+- [x] **Severity:** med
+- **Area:** frontend
+- **File(s):** frontend/src/routes/ImportPage.tsx:41-45, frontend/src/routes/TimelineEditorPage.tsx:82-95,141-152
+- **Observation:** drag-drop import bypasses the busy guard → concurrent uploads
+  (P2-6); "Delete thumbnails" is destructive with no confirmation and no busy
+  guard, and a failed export leaves an invisible orphan draft later swept into
+  batch export (P2-7).
+- **Expected:** SRS FR-6.2 — busy state prevents concurrent uploads through all
+  input paths; destructive actions confirm; the clip list refreshes in `finally`.
+- **Repro / Notes:** PLAN P2-6, P2-7. `if (busy) return;` in the drop handler;
+  confirm dialog + busy on cleanup.
+- **Fix:** Guard file drops and the picker together. Confirm destructive
+  actions and refresh the saved list after every export attempt.
+
+### [BUG-022] FastAPI 422 validation arrays render as blank `http_422:` errors
+- [x] **Severity:** med
+- **Area:** frontend
+- **File(s):** frontend/src/api/client.ts:43-49
+- **Observation:** the client expects a `{error, message}` detail object, so
+  FastAPI's 422 validation arrays produce a blank `http_422: ` error.
+- **Expected:** SRS § 5 — the client handles `Array.isArray(detail)` by joining
+  the `msg` fields into a readable message.
+- **Repro / Notes:** PLAN P2-8. Overlaps FEAT-019 (shared error formatter); land
+  with a client test for the array shape.
+- **Fix:** Show validation messages and field locations without
+  echoing the submitted values. Provide a fallback if no message is present.
+
+### [BUG-037] Timeline labels have too little contrast and controls crowd each other
+- [x] **Severity:** med
+- **Area:** frontend, tests
+- **File(s):** frontend/src/styles/global.css
+- **Observation:** Focused events rendered light text at 4.22 to 1 on a
+  gray background. At phone width the last filter touched the confidence
+  slider label. The clip buttons also lacked a consistent keyboard focus ring.
+- **Expected:** Readable labels, visible focus and distinct controls on narrow screens.
+- **Repro / Notes:** Open the Orchard fixture at 390 px and inspect the timeline
+  in Chromium, Firefox or WebKit.
+- **Fix:** Use darker event fills, visible focus styles and wrapping
+  controls. Checked with axe and narrow layouts in three browser engines.
+
+### [BUG-038] A clip export result can be hidden or misreported
+- [x] **Severity:** med
+- **Area:** frontend, tests
+- **File(s):** frontend/src/routes/TimelineEditorPage.tsx
+- **Observation:** A successful export appears below the whole timeline.
+  If refreshing the list then fails, the catch block says the export failed
+  even though the clip was already saved. A previous status can linger and
+  applying a batch result can hide clips outside the batch.
+- **Expected:** A saved clip stays downloadable beside the editor, with list
+  refresh errors reported separately. A fresh action clears old notices.
+- **Repro / Notes:** Return a successful export followed by a failing list
+  response. Verify the download and retry the list without exporting again.
+- **Fix:** Keep a confirmed download beside the editor and in the
+  saved clip list. Merge batch rows by ID. Allow a list retry without
+  repeating the export. Tested with a forced read failure in three browsers.
+
 ### [BUG-030] Doc/dependency drift: httpx classification, opencv floor, unused pytest-asyncio
-- [ ] **Severity:** low
+- [x] **Severity:** low
 - **Area:** docs, tooling
 - **File(s):** backend/pyproject.toml, docs/
 - **Observation:** `httpx` is used as a test dependency but declared a runtime
@@ -485,13 +506,150 @@ VAD / fusion services), `worker` (queued-job runner), `frontend` (React app),
   use and the version floors are justified. (The review's "README omits deploy/"
   note is already stale — the layout lists `deploy/`.)
 - **Repro / Notes:** PLAN P4-4.
-- **Status:** open
+- **Fix:** Run the synchronous suite with pytest 9, Starlette and HTTPX2
+  in the development extra. The packaged app no longer directly requires
+  an HTTP test client. Verified OpenCV 4.13.0.90 on Python 3.12 and recorded
+  why the detector still needs the 4.x wheel.
 
----
+### [BUG-035] A deep Windows data folder aborts analysis before audio decoding
+- [x] **Severity:** high
+- **Area:** analysis, tests
+- **File(s):** backend/app/core/paths.py, backend/app/services/{analysis,diagnostics,storage,videos}.py
+- **Observation:** When the generated mask filename exceeded the Windows
+  path limit, analysis failed with a file-not-found error. Four audio tests
+  failed before their first decode in a deeply nested test directory.
+  The diagnostics export hit the same limit after those writes succeeded.
+- **Expected:** The same job should succeed under a short or deep local root.
+  The saved reference must be readable and normal artifact cleanup must work.
+- **Repro / Notes:** Use a data root longer than 155 characters with ordinary
+  32-character video, job and artifact IDs.
+- **Fix:** Use extended paths for long Windows mask, preview, identity and
+  diagnostics names and when traversing their trees. Tests read, inventory
+  and remove a generated mask at a path longer than 260 characters.
 
-## Migrated to changelog
+### [BUG-036] Storage reporting walks each thumbnail directory three times
+- [x] **Severity:** med
+- **Area:** analysis, tests
+- **File(s):** backend/app/services/storage.py
+- **Observation:** Each report separately totals all videos, each individual
+  video and each thumbnail subtree. A 20-video fixture took 406 directory
+  visits for 103 directories.
+- **Expected:** Count all owned files once, including files without a database
+  row in the overall totals. Preserve the per-video and thumbnail breakdowns.
+- **Repro / Notes:** Count directory enumerations in a fixture containing
+  thumbnails, masks, clips, orphan files and a missing video folder.
+- **Fix:** Walk each managed tree once and attribute byte counts to the
+  matching video and thumbnail folder. Skip links and junctions, and
+  tolerate files disappearing during a scan.
 
-Entries below have been ticked off and copied as a one-liner into `CHANGELOG.md`.
-They are kept here so each `BUG-NNN` stays resolvable.
+### [BUG-033] Invalid time boundaries hide independent evaluation matches
+- [x] **Severity:** med
+- **Area:** analysis, tests
+- **File(s):** backend/app/services/evaluation.py
+- **Observation:** A non-finite first start can break the ordering required by
+  binary search. A valid 20–30 second match disappears.
+- **Expected:** Preserve the original greedy order and the same matches for
+  all unaffected predictions, including when a fixture contains NaN.
+- **Repro / Notes:** Compare truth ranges (NaN, 10), (20, 30), (0, 10) with
+  predictions (0, 10), (20, 30), (0, 10) in confidence order 0.8, 1, 0.9.
+  The original matcher finds two pairs, the prefix index only one.
+- **Fix:** Use the ordered greedy scan for non-finite or invalid boundaries.
+  The indexed path retains the original comparison order on valid spans.
 
-_None yet. Tracker starts as of 2026-06-11._
+### [BUG-034] One long event or repeated timestamps defeat evaluation pruning
+- [x] **Severity:** med
+- **Area:** analysis, tests
+- **File(s):** backend/app/services/evaluation.py
+- **Observation:** The prefix end of an early event that spans the recording
+  keeps every earlier index eligible. Repeated identical labels force the same
+  score calculation for each remaining copy.
+- **Expected:** Keep one-to-one greedy matching in confidence order and use
+  the original input index for ties. Bound work on sparse and repeated traces.
+- **Repro / Notes:** Add one full-length label before 4,000 two-second events
+  spaced three seconds apart. Also try 1,450 copies of one event.
+- **Fix:** Search both sides of the predicted start while the best possible
+  overlap can still meet the cutoff. Reuse one score for duplicate ranges,
+  keeping their original identities. Regressions cover ties at the exact
+  threshold, repeated timestamps and a full-length event.
+
+### [BUG-028] Job time ties make the latest analysis and worker queue ambiguous
+- [x] **Severity:** low
+- **Area:** analysis, worker, tests
+- **File(s):** backend/app/services/{analysis,videos,selected_transcript}.py, backend/tests/test_analysis_api.py
+- **Observation:** `_now_iso()` truncates to seconds, so claim-order ties are
+  unspecified. A forced reanalysis in the same second also left the older
+  job selected. The project list, timeline, reuse and subtitle selection
+  should agree on which job is newest.
+- **Expected:** SRS NFR-R4 — deterministic `ORDER BY created_at, rowid` and/or
+  sub-second timestamps.
+- **Repro / Notes:** PLAN P3-6. A regression test for FEAT-022 received the
+  older job after a forced reanalysis in the same second.
+- **Fix:** SQLite breaks creation-time ties by insertion order. The worker claims
+  the oldest row first. Timeline, reuse, project list and selected transcript
+  lookups choose the newest eligible row. Tests force identical timestamps.
+
+### [BUG-032] Backend test counts in setup instructions are stale
+- [x] **Severity:** low
+- **Area:** docs
+- **File(s):** README.md, CLAUDE.md
+- **Observation:** Both commands still advertise 80 tests after the 20 scaling tests landed.
+- **Expected:** Setup instructions agree with the current Stage 2 baseline.
+- **Repro / Notes:** Run `python -m pytest --collect-only -q` from `backend/`.
+- **Fix:** Point both command examples to the Stage 2 baseline in VERIFICATION.md. Collection confirms 115 tests in 15 files.
+
+### [BUG-025] `_pcm16_rms` per-sample Python loop; stderr-drain pattern can deadlock
+- [x] **Severity:** med
+- **Area:** analysis
+- **File(s):** backend/app/services/analysis.py, backend/tests/test_analysis_scaling.py
+- **Observation:** `_pcm16_rms` is a per-sample Python loop over 16 kHz audio; the
+  stderr drain pattern around the audio subprocess can deadlock.
+- **Expected:** SRS NFR-P3 — vectorize RMS with `numpy.frombuffer`; use
+  `stderr=DEVNULL` (or a non-blocking drain).
+- **Fix:** Replaced the per-sample Python loop in `_pcm16_rms` with a lazily
+  loaded `numpy.frombuffer` + `np.dot` fast path and a zero-dependency C stdlib
+  `array("h")` + `math.sumprod` fallback (preserving capability-gating), and
+  switched `_audio_windows` to `stderr=subprocess.DEVNULL` with explicit stdout
+  close, `BaseException`/timeout/mid-decode-cancellation child termination, and
+  warning logs recording non-zero exit codes or wait timeouts alongside decoded
+  window counts. Verified via direct bit-identical RMS parity against real
+  `numpy` and stdlib/integer references, a real synthetic MP4 `ffmpeg` decode
+  parity check, and timeout-guarded stderr deadlock, nonzero-exit logging,
+  wait-timeout, exception, and cancellation cleanup tests in
+  `backend/tests/test_analysis_scaling.py`. (Note: the packaged nine-scenario
+  evaluation fixtures carry pre-stored predictions and do not invoke
+  `_pcm16_rms` or `_audio_windows`.)
+- **Status:** migrated
+
+### [BUG-031] Duplicate full-VOD audio decode and quadratic timeline fusion/evaluation matching
+- [x] **Severity:** med
+- **Area:** analysis
+- **File(s):** backend/app/services/analysis.py, backend/app/services/evaluation.py, backend/tests/test_analysis_scaling.py
+- **Observation:** `run_analysis_job` decoded the full VOD audio stream through
+  `ffmpeg` twice on the default energy-VAD path (once in `_energy_vad_segments`
+  and again in `_classify_activity`). `_classify_activity` then scanned all VAD,
+  expression, and transcript cues linearly for every audio window
+  ($O(W \cdot (V + E + T))$ — 95.04M cue reads / 13.58 s on a 2-hour 1 s VOD
+  trace). `_face_clusters` recomputed cluster centroids in $O(|cluster|)$ per
+  comparison, persistence looped per-row `conn.execute`, and
+  `evaluation._match_segments` performed $O(|T| \cdot |P|)$ pairwise IoU checks
+  (2.001M calls / 1.12 s for 2,000 segments).
+- **Expected:** Decode VOD audio at most once per successful analysis job on the
+  energy-VAD path (without caching failed empty decodes); fuse multimodal cues
+  and prune evaluation candidates efficiently with identical outputs and
+  tie-breaking.
+- **Fix:** Added a lazy single-pass `audio_windows` loader shared between
+  `_detect_vad_segments` and `_classify_activity` that caches only non-empty
+  successful decodes (2 → 1 `ffmpeg` spawns on success, preserving retry on a
+  transient empty failure), replaced the quadratic scans in `_classify_activity`
+  with time-sorted sweep-line/pointer matchers (`_match_overlapping_intervals`,
+  `_match_point_samples`), maintained Neumaier-compensated running centroid sums
+  in `_face_clusters` matching Python 3.12+ `sum()` precision, switched bulk
+  inserts to `executemany`, and indexed `evaluation._match_segments` by
+  `start_seconds` + prefix-max `end_seconds` with binary search (pruning
+  bounded-overlap traces to $O((|T| + |P|) \log |T| + K)$; worst case remains
+  $O(|T| \cdot |P|)$ when a single truth segment spans the whole recording).
+  Verified via packaged 9-scenario evaluation SHA-256 parity (for
+  `_match_segments`), 4-face boundary and adversarial threshold tests, and
+  deterministic workload-count regression tests in
+  `backend/tests/test_analysis_scaling.py`.
+- **Status:** migrated
