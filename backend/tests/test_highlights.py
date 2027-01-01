@@ -14,6 +14,16 @@ from app.services.highlights import export_highlights, read_analysis
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "export_highlights.py"
 
 
+def test_timeline_download_contract_matches_cli(tmp_path: Path) -> None:
+    source = SCRIPT.parents[1] / "fixtures" / "highlight.json"
+    fixture = json.loads(source.read_text(encoding="utf-8"))
+    result = _run(_save(tmp_path, fixture), "--event", "first", "--out", "downloads")
+    assert result.returncode == 0, result.stderr
+    for extension in ("txt", "vtt"):
+        file = tmp_path / "downloads" / f"highlight-001.{extension}"
+        assert file.read_bytes() == fixture["expected"][extension].encode("utf-8")
+
+
 def _bundle() -> dict:
     # Use the same response models as the diagnostics writer for both inputs.
     created = "2026-01-01T00:00:00Z"

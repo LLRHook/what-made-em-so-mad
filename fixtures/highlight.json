@@ -1,0 +1,129 @@
+{
+  "video": {
+    "id": "orchard",
+    "source_type": "local",
+    "title": "Orchard at midnight",
+    "source_uri": "fictional",
+    "local_path": "fictional",
+    "source_url": "/api/videos/orchard/source",
+    "duration_seconds": 30,
+    "fps": 24,
+    "width": 720,
+    "height": 480,
+    "created_at": "2026-01-01T01:00:00Z",
+    "thumbnails": [],
+    "sha256": "fictional"
+  },
+  "timeline": {
+    "job": {
+      "id": "job-light",
+      "video_id": "orchard",
+      "status": "complete",
+      "params": {},
+      "versions": {},
+      "progress": null,
+      "error_message": null,
+      "created_at": "2026-01-01T01:00:00Z",
+      "started_at": null,
+      "completed_at": null
+    },
+    "streamer_profile": null,
+    "lifecycle_segments": [],
+    "activity_events": [
+      {
+        "id": "first",
+        "job_id": "job-light",
+        "start_seconds": 10.123,
+        "end_seconds": 14.123,
+        "label": "talking",
+        "confidence": 0.87,
+        "source": "fusion",
+        "evidence": {
+          "context": {
+            "summary": "Fictional timeline for caption checks."
+          }
+        }
+      },
+      {
+        "id": "quiet",
+        "job_id": "job-light",
+        "start_seconds": 16,
+        "end_seconds": 19,
+        "label": "focused",
+        "confidence": 0.87,
+        "source": "fusion",
+        "evidence": {
+          "context": {
+            "summary": "Fictional timeline for caption checks."
+          }
+        }
+      }
+    ]
+  },
+  "transcripts": [
+    {
+      "id": "line0",
+      "video_id": "orchard",
+      "start_seconds": 14.123,
+      "end_seconds": 15,
+      "text": "After",
+      "source": "imported",
+      "confidence": null,
+      "created_at": "2026-01-01T01:00:00Z"
+    },
+    {
+      "id": "line1",
+      "video_id": "orchard",
+      "start_seconds": 10.1235,
+      "end_seconds": 11.623,
+      "text": "¡Luz!",
+      "source": "imported",
+      "confidence": null,
+      "created_at": "2026-01-01T01:00:00Z"
+    },
+    {
+      "id": "line2",
+      "video_id": "orchard",
+      "start_seconds": 10.1235,
+      "end_seconds": 11.623,
+      "text": "¡Luz!",
+      "source": "imported",
+      "confidence": null,
+      "created_at": "2026-01-01T01:00:00Z"
+    },
+    {
+      "id": "line3",
+      "video_id": "orchard",
+      "start_seconds": 9,
+      "end_seconds": 10.123,
+      "text": "Before",
+      "source": "imported",
+      "confidence": null,
+      "created_at": "2026-01-01T01:00:00Z"
+    },
+    {
+      "id": "line4",
+      "video_id": "orchard",
+      "start_seconds": 9.2,
+      "end_seconds": 10.723,
+      "text": "青い月 🌙",
+      "source": "imported",
+      "confidence": null,
+      "created_at": "2026-01-01T01:00:00Z"
+    },
+    {
+      "id": "line5",
+      "video_id": "orchard",
+      "start_seconds": 13.123,
+      "end_seconds": 15,
+      "text": "A & <B> --> C\r\n\r\nD",
+      "source": "imported",
+      "confidence": null,
+      "created_at": "2026-01-01T01:00:00Z"
+    }
+  ],
+  "expected": {
+    "txt": "青い月 🌙\n¡Luz!\n¡Luz!\nA & <B> --> C\n\nD\n",
+    "vtt": "WEBVTT\n\n00:00:00.000 --> 00:00:00.600\n青い月 🌙\n\n00:00:00.001 --> 00:00:01.500\n¡Luz!\n\n00:00:00.001 --> 00:00:01.500\n¡Luz!\n\n00:00:03.000 --> 00:00:04.000\nA &amp; &lt;B&gt; --&gt; C\n\u00a0\nD\n\n"
+  }
+}

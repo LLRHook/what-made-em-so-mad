@@ -8,7 +8,7 @@ and every "manual" step has unambiguous accept / reject criteria.
 
 The app is two tiers plus a sidecar: a Python 3.12 / FastAPI backend serving
 `/api/*` from uvicorn (default port 8000) with SQLite persistence under
-`data/db/`, a React 18 / TypeScript / Vite frontend (dev server proxies
+`data/db/`, a React 19 / TypeScript / Vite frontend (dev server proxies
 `/api` to the backend), and a queue worker (`scripts/run_worker.py`) that
 claims analysis jobs from the same SQLite database. Media features depend on
 `ffmpeg`/`ffprobe` on PATH; URL import, transcription, and model-backed
@@ -53,7 +53,7 @@ ffmpeg-dependent import/export walkthrough (§ 3.3).
 - [ ] 0.1 Toolchain present:
   ```powershell
   python --version   # expect Python 3.12.x
-  node --version     # expect Node LTS (v20+; v24 verified 2026-06-11)
+  node --version     # Node 24.15.0 verified 2026-12-31
   npm --version
   ```
 - [ ] 0.2 Backend venv exists and has dev deps:
@@ -117,7 +117,7 @@ ticking.
   ```powershell
   cd backend; .venv\Scripts\python.exe -m pytest
   ```
-  Expected: **115 passed** across **15 test files** (baseline 2026-06-11 +
+  Expected: **120 passed** across **15 test files** (baseline 2026-06-11 +
   2026-12-31 scaling and highlight suites: analysis, analysis_scaling, capabilities, clips,
   database, evaluation, ffmpeg, ffprobe, hashing, highlights, migrations, system,
   thumbnails, videos, videos_project_list).
@@ -126,19 +126,19 @@ ticking.
   ```powershell
   cd frontend; npm run test
   ```
-  Expected: **29 passed** across **6 test files** (baseline 2026-06-11:
+  Expected: **37 passed** across **7 test files** (baseline 2026-12-31:
   CapabilitiesPanel 1, client 10, ClipRangeForm 7, Nav 1, ProjectListPage 8,
-  TimelineShell 2). Enumerate with `npx vitest list`.
+  TimelineShell 2, HighlightDownload 8). Enumerate with `npx vitest list`.
 - [ ] 2.3 Frontend production build:
   ```powershell
   cd frontend; npm run build
   ```
-  Expected: exit 0, `frontend/dist/` produced (verified 2026-06-11,
-  ~191 kB JS bundle).
+  Expected: exit 0, `frontend/dist/` produced (verified 2026-12-31,
+  ~269 kB JS bundle).
 - [ ] 2.4 Browser-level E2E: **no framework wired** — placeholder pending
   FEAT-006. Until then, § 3.4's manual UI walkthrough is the only UI gate.
 
-Total baseline: **backend 115 tests / 15 files; frontend 29 tests / 6 files.**
+Total baseline: **backend 120 tests / 15 files; frontend 37 tests / 7 files.**
 
 ## Stage 3 — Functional E2E walkthrough
 
@@ -198,6 +198,11 @@ API smoke first, UI second. Start the backend for this stage:
   - Timeline editor: bars render, label filters and confidence slider apply
     to both bars and segment list, clicking a bar/row seeks the player,
     evidence inspector shows the selected segment's signals.
+  - Select an activity with a saved transcript and download VTT and TXT.
+    Verify relative times and text against the same event from the CLI.
+    An event without matching lines should show a message and skip the download.
+    Confirm that each download reads only the selected cues via `transcript/selection`.
+    Reanalyze in a second tab, then try the old highlight. Expect a refresh message.
   - Settings/system page shows the capabilities table and storage usage.
 
 ## Stage 4 — Adversarial / stress checks
@@ -358,8 +363,8 @@ provisioning via `deploy/install_remote.sh`.
 
 ## Appendix E — Smoke checklist (sub-15-minute version)
 
-- [ ] `backend: .venv\Scripts\python.exe -m pytest` → 115 passed
-- [ ] `frontend: npm run test` → 29 passed
+- [ ] `backend: .venv\Scripts\python.exe -m pytest` → 120 passed
+- [ ] `frontend: npm run test` → 37 passed
 - [ ] `frontend: npm run typecheck` → exit 0
 - [ ] backend boots; `GET /api/health` → `{"status":"ok",...}`
 - [ ] `GET /api/system/capabilities` → 200 table, no 500s

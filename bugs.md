@@ -438,18 +438,6 @@ VAD / fusion services), `worker` (queued-job runner), `frontend` (React app),
   both migration changes land under one versioning scheme.
 - **Status:** open
 
-### [BUG-028] Second-granularity timestamps make claim ordering ties undefined (flaky FIFO test)
-- [ ] **Severity:** low
-- **Area:** worker, tests
-- **File(s):** backend/app/services/analysis.py, backend/tests/test_*worker*.py
-- **Observation:** `_now_iso()` truncates to seconds, so claim-order ties are
-  unspecified; `test_worker_runs_oldest_queued_analysis_job` asserts unguaranteed
-  FIFO and is flaky.
-- **Expected:** SRS NFR-R4 — deterministic `ORDER BY created_at, rowid` and/or
-  sub-second timestamps.
-- **Repro / Notes:** PLAN P3-6.
-- **Status:** open
-
 ### [BUG-029] Stale monkeypatch of `_detect_streamer_candidate` in analysis API tests
 - [ ] **Severity:** low
 - **Area:** tests
@@ -481,6 +469,22 @@ VAD / fusion services), `worker` (queued-job runner), `frontend` (React app),
 
 Entries below have been ticked off and copied as a one-liner into `CHANGELOG.md`.
 They are kept here so each `BUG-NNN` stays resolvable.
+
+### [BUG-028] Job time ties make the latest analysis and worker queue ambiguous
+- [x] **Severity:** low
+- **Area:** analysis, worker, tests
+- **File(s):** backend/app/services/{analysis,videos,selected_transcript}.py, backend/tests/test_analysis_api.py
+- **Observation:** `_now_iso()` truncates to seconds, so claim-order ties are
+  unspecified. A forced reanalysis in the same second also left the older
+  job selected. The project list, timeline, reuse and subtitle selection
+  should agree on which job is newest.
+- **Expected:** SRS NFR-R4 — deterministic `ORDER BY created_at, rowid` and/or
+  sub-second timestamps.
+- **Repro / Notes:** PLAN P3-6. A regression test for FEAT-022 received the
+  older job after a forced reanalysis in the same second.
+- **Fix:** SQLite breaks creation-time ties by insertion order. The worker claims
+  the oldest row first. Timeline, reuse, project list and selected transcript
+  lookups choose the newest eligible row. Tests force identical timestamps.
 
 ### [BUG-032] Backend test counts in setup instructions are stale
 - [x] **Severity:** low

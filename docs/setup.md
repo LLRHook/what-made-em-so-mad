@@ -3,7 +3,7 @@
 ## Required
 
 - **Python 3.12** — backend runtime.
-- **Node LTS** (≥ 18; 20+ recommended) — frontend tooling.
+- **Node 24.15+** on the 24.x line is recommended for the frontend. See [package.json](../frontend/package.json) for the supported Node ranges.
 
 ## Recommended
 

@@ -8,6 +8,8 @@ import type {
   SetupResponse,
   StorageUsageResponse,
   TimelineResponse,
+  TranscriptSelection,
+  SelectedTranscript,
   VideoImportResponse,
   VideoListEntry,
   VideoSummary,
@@ -110,7 +112,17 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({}),
     }),
-  diagnostics: (id: string) => call<DiagnosticsResponse>(`/api/videos/${encodeURIComponent(id)}/diagnostics`),
+  selectedTranscript: (video: string, event: TranscriptSelection, signal?: AbortSignal) => {
+    const { id, job_id, start_seconds, end_seconds } = event;
+    return call<SelectedTranscript>(`/api/videos/${encodeURIComponent(video)}/transcript/selection`, {
+      method: "POST",
+      signal,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, job_id, start_seconds, end_seconds }),
+    });
+  },
+  diagnostics: (id: string) =>
+    call<DiagnosticsResponse>(`/api/videos/${encodeURIComponent(id)}/diagnostics`),
   exportDiagnostics: (id: string) =>
     call<DiagnosticsExportResponse>(`/api/videos/${encodeURIComponent(id)}/diagnostics/export`, { method: "POST" }),
   feedbackExport: (id: string) => call<{ video_id: string; annotations: Record<string, unknown>[] }>(`/api/videos/${encodeURIComponent(id)}/feedback-export`),

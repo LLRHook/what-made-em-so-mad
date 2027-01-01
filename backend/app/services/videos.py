@@ -149,7 +149,7 @@ _LIST_QUERY = """
         ON j.id = (
             SELECT id FROM analysis_jobs
             WHERE video_id = v.id
-            ORDER BY created_at DESC
+            ORDER BY created_at DESC, rowid DESC
             LIMIT 1
         )
      ORDER BY v.created_at DESC, v.rowid DESC

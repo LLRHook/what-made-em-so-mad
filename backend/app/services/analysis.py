@@ -321,7 +321,7 @@ def claim_next_analysis_job() -> AnalysisJobResponse | None:
             FROM analysis_jobs
             WHERE status = 'queued'
               AND json_extract(params_json, '$.kind') = ?
-            ORDER BY created_at ASC
+            ORDER BY created_at ASC, rowid ASC
             LIMIT 1
             """,
             (ANALYSIS_KIND,),
@@ -754,7 +754,7 @@ def _latest_job(video_id: str) -> sqlite3.Row | None:
             FROM analysis_jobs
             WHERE video_id = ?
               AND json_extract(params_json, '$.kind') = ?
-            ORDER BY created_at DESC
+            ORDER BY created_at DESC, rowid DESC
             LIMIT 1
             """,
             (video_id, ANALYSIS_KIND),
@@ -770,7 +770,7 @@ def _latest_reusable_job(video_id: str) -> sqlite3.Row | None:
             WHERE video_id = ?
               AND json_extract(params_json, '$.kind') = ?
               AND status IN ('queued', 'running', 'complete')
-            ORDER BY created_at DESC
+            ORDER BY created_at DESC, rowid DESC
             LIMIT 1
             """,
             (video_id, ANALYSIS_KIND),

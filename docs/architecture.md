@@ -20,7 +20,7 @@ The worker path is intentionally small: it atomically claims the oldest queued a
 1. **API layer** (`backend/app/api/`) - thin HTTP handlers. Validate input via Pydantic, delegate to services, return Pydantic response models.
 2. **Service layer** (`backend/app/services/`) - orchestration and side effects: capability probing, ffprobe parsing, ffmpeg/yt-dlp command execution, thumbnail generation, queued and synchronous timeline analysis, clip lifecycle, storage cleanup, and diagnostics.
 3. **Storage layer** - `backend/app/db/` wraps `sqlite3`. The schema stores videos, jobs, ROI candidates, streamer profiles, lifecycle segments, activity events, VAD intervals, expression samples, clips, transcript segments, user annotations, and evaluation runs.
-4. **UI layer** (`frontend/src/`) - React 18 + Vite + TypeScript. Routes: project list, import, timeline editor, settings. A small typed `fetch` client (`src/api/client.ts`) is the only data layer.
+4. **UI layer** (`frontend/src/`) - React 19 + Vite 8 + TypeScript. Routes: project list, import, timeline editor, settings. A small typed `fetch` client (`src/api/client.ts`) is the only data layer. The selected event inspector requests only overlapping cues to build WebVTT and text downloads in the browser. The Python exporter and frontend share a contract test using `fixtures/highlight.json`.
 
 ## Why no ORM
 
@@ -96,6 +96,7 @@ Paths are absolute under `WMESM_DATA_DIR` (default: `<repo>/data`). Database row
 - Streamer profiles store face crop and embedding artifacts under `data/videos/{video_id}/identity/` when frames are available. OpenCV SFace is used when `models/opencv/face_recognition_sface*.onnx` and the OpenCV API are available; otherwise the local histogram fallback is used.
 - Lifecycle segments write rectangular mask fallback artifacts under `data/videos/{video_id}/masks/{job_id}/`; this is the artifact contract real SAM masks should replace.
 - `GET/POST /api/videos/{id}/transcript` lets imported transcript segments strengthen activity labels.
+- `POST /api/videos/{id}/transcript/selection` checks event ID, job ID and displayed boundaries in a single read. A valid selection returns the matching cues in start-time order, including duplicates. Cues that only touch either edge are excluded. The response is marked `no-store`. An obsolete selection returns 400 and never starts a job. Job and cue timestamp ties use SQLite insertion order.
 - `POST /api/videos/{id}/transcribe` generates transcript segments when `faster-whisper` is installed locally.
 - `PATCH/DELETE /api/activity-events/{id}`, `POST /api/activity-events/{id}/split`, and `POST /api/activity-events/merge` persist reviewer corrections as `user_annotations`.
 - `POST /api/videos/{id}/suggested-clips` creates draft clips from high-confidence timeline events.

@@ -195,7 +195,8 @@ main {
   margin: 0;
 }
 
-.timeline-head button {
+.timeline-head button,
+.highlight-download button {
   padding: 0.35rem 0.7rem;
   color: var(--text);
   background: #0d1117;
@@ -364,6 +365,34 @@ main {
 .segment-inspector p {
   margin: 0;
   color: var(--text);
+}
+
+.highlight-download {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.35rem;
+  font-size: 0.9rem;
+}
+
+.highlight-download button {
+  color: #79c0ff;
+}
+
+.highlight-download button:hover,
+.highlight-download button:focus-visible {
+  border-color: var(--accent);
+}
+
+.highlight-download button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.highlight-download span {
+  color: #aeb9c4;
+  overflow-wrap: anywhere;
 }
 
 .segment-list {

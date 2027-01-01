@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 *What Made 'Em So Mad* (WMESM) is a local-first video analysis app that finds and
 exports reaction moments from streamer VODs. Two tiers plus a sidecar: a
-Python 3.12 / FastAPI backend over SQLite, a React 18 / TypeScript / Vite
+Python 3.12 / FastAPI backend over SQLite, a React 19 / TypeScript / Vite
 frontend, and an optional queue worker (`scripts/run_worker.py`) that claims
 analysis jobs from the same SQLite database.
 
@@ -34,7 +34,7 @@ Frontend (run from `frontend/`):
 
 ```pwsh
 npm install        # first time
-npm run test       # full suite (29 tests, Vitest)
+npm run test       # Vitest suite (counts in VERIFICATION.md)
 npx vitest run src/__tests__/client.test.ts   # one file
 npx vitest list    # enumerate cases
 npm run typecheck  # tsc --noEmit

@@ -429,6 +429,30 @@ Priority guide: crit / high / med / low.
 
 ## Shipped
 
+### [FEAT-022] Load just the transcript for a selected highlight
+- [x] **Priority:** high
+- **Area:** api, frontend, tests
+- **File(s):** backend/app/{api/analysis.py,services/selected_transcript.py,domain/models.py}, backend/tests/test_analysis_api.py, frontend/src/{api,components/HighlightDownload.tsx,highlights.ts,__tests__/HighlightDownload.test.tsx}
+- **Why:** Saving a few seconds of subtitles currently reads the whole diagnostics report, probes capabilities and totals every stored file.
+- **Approach:** Accept the displayed event, job and time range in one request. Match the most recent timeline and return only overlapping captions from one SQLite snapshot.
+- **Library / dependency notes:** Use the existing SQLite connection and FastAPI models.
+- **Acceptance criteria:** Reject stale selections. Leave empty windows empty. Preserve exact client and command-line output and keep older diagnostic calls unchanged.
+- **Test plan:** Exercise window edges, changed selections and silent intervals with the API fixture. Verify the saved files in the browser against the CLI.
+- **Out of scope:** No new analysis, provider calls or video cutting.
+- **Implementation:** The inspector sends the displayed event identity and boundaries to a read-only API. One SQLite query checks the latest automatic analysis and selects its overlapping transcript lines. The browser writes only the selected cut and handles empty results and changed timelines.
+
+### [FEAT-021] Download a selected highlight from the timeline
+- [x] **Priority:** med
+- **Area:** frontend, tooling
+- **File(s):** frontend/package*.json, frontend/src/, backend/tests/test_highlights.py, fixtures/
+- **Why:** Move a measured moment into a subtitle editor without copying a diagnostics bundle.
+- **Approach:** Generate UTF-8 downloads on demand in the event inspector using a saved analysis and a shared CLI fixture.
+- **Library / dependency notes:** React 19, Vite 8 and compatible test tooling on Node 24. Native browser downloads.
+- **Acceptance criteria:** Relative WebVTT and plain text match the CLI. Stale selections cannot download another event.
+- **Test plan:** Shared fictional examples, inspector tests, production build and a local browser download.
+- **Out of scope:** Media processing, inference and provider changes.
+- **Implementation:** The event inspector checks the current job and time range against the latest timeline (FEAT-022), then downloads a text or WebVTT Blob. The CLI and browser tests share one fictional file with expected UTF-8 output.
+
 ### [FEAT-020] Export highlight transcripts and WebVTT from saved diagnostics
 - [x] **Priority:** med
 - **Area:** tooling, analysis

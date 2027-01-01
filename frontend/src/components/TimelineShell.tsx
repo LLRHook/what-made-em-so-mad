@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ActivityEvent, TimelineResponse, TrackSegment, VideoSummary } from "../api/types";
+import { HighlightDownload } from "./HighlightDownload";
 
 type Props = {
   video: VideoSummary;
@@ -269,6 +270,13 @@ export function TimelineShell({ video, timeline, currentTime, onReanalyze, onSee
                 <span>{confidence(selectedEvent.confidence)} confidence</span>
               </div>
               <p>{contextSummary(selectedEvent)}</p>
+              {timeline.job.video_id === video.id && selectedEvent.job_id === timeline.job.id && (
+                <HighlightDownload
+                  key={JSON.stringify([video.id, timeline.job.id, selectedEvent.id, selectedEvent.start_seconds, selectedEvent.end_seconds])}
+                  videoId={video.id}
+                  event={selectedEvent}
+                />
+              )}
             </div>
           ) : null}
           {activityEvents.length > 0 ? (

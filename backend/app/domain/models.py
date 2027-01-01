@@ -194,6 +194,26 @@ class TranscriptSegmentResponse(BaseModel):
     created_at: str
 
 
+class TranscriptSelection(BaseModel):
+    id: str = Field(min_length=1)
+    job_id: str = Field(min_length=1)
+    start_seconds: float = Field(ge=0, allow_inf_nan=False)
+    end_seconds: float = Field(gt=0, allow_inf_nan=False)
+
+
+class SelectedCue(BaseModel):
+    video_id: str
+    start_seconds: float
+    end_seconds: float
+    text: str
+
+
+class SelectedTranscript(BaseModel):
+    video_id: str
+    event: TranscriptSelection
+    transcripts: list[SelectedCue]
+
+
 class SegmentUpdateRequest(BaseModel):
     start_seconds: float | None = Field(default=None, ge=0)
     end_seconds: float | None = Field(default=None, gt=0)
