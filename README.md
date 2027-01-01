@@ -18,6 +18,7 @@ What works today:
 - Queued in-process analysis jobs with stage/percent progress, job inspection, explicit run, cancellation, and partial timeline diagnostics for cancelled or failed jobs.
 - A simple `scripts/run_worker.py` worker that claims queued analysis jobs from SQLite and runs them outside the API request path.
 - Saved diagnostics bundles with ROI overlay specs, identity artifact refs, mask refs, VAD/expression summaries, loudness samples, and fusion contribution traces.
+- [Offline transcript and WebVTT export](#export-highlight-subtitles-offline) for selected activity events.
 - Timeline filtering, click-to-seek review, segment edit/split/merge/delete APIs, and feedback export.
 - Manual and suggested clip drafts, single export, and batch export via ffmpeg (stream-copy when possible), with JSON batch manifests.
 - JSON fixture evaluation runs with precision/recall/F1, boundary error, false-positive, and top-K metrics, including a packaged nine-scenario baseline set that runs without user uploads.
@@ -66,7 +67,7 @@ Still planned or model-dependent (tracked in [features.md](features.md)):
 ```
 backend/   FastAPI app, SQLite schema, services, tests
 frontend/  React + Vite + TypeScript app
-scripts/   dev launchers, check_system.py, run_worker.py
+scripts/   dev launchers, check_system.py, run_worker.py, export_highlights.py
 deploy/    systemd unit, Caddy/nginx configs, VPS install script
 docs/      setup, licenses, architecture
 data/      runtime artifacts (gitignored)
@@ -104,6 +105,38 @@ python scripts/run_worker.py        # loop forever
 python scripts/run_worker.py --once # process at most one job
 ```
 
+## Export highlight subtitles offline
+
+Start with a saved `*.diagnostics.json` bundle from the existing diagnostics
+export, or a saved diagnostics response. Use the file containing
+`timeline.job`, `timeline.activity_events` and `transcripts`. The small export
+receipt only points to that file via `artifact_path`. Keep the original bundle
+private because it can include local paths and identity details.
+
+From the repository root, use Python 3.12+ to list measured moments. Substitute
+IDs from the listing and repeat `--event` for each highlight you want.
+
+```sh
+python scripts/export_highlights.py session.diagnostics.json --list
+python scripts/export_highlights.py session.diagnostics.json --event A --event B --out selections
+```
+
+The command uses only the Python standard library. It reads the supplied JSON
+without starting the app, opening media, running transcription or using the
+network. Choose a **new** output directory. In selection order, each event gets
+a UTF-8 pair such as `highlight-001.txt` and `highlight-001.vtt`. Import the VTT
+at the start of the matching cut, before adding any pre-roll. The file
+`highlights.json` maps each pair to its video, job, event, label, original
+times, relative cue milliseconds and available source and confidence fields.
+
+Cues use the event start as time zero. A line spanning 9–11 s in a 10–13 s
+highlight appears at 0–1 s. A line ending at 10 s or starting at 13 s is
+excluded. Each intersecting line keeps its full text, including repeats and
+overlaps. Lines are ordered by source start, with input order breaking ties.
+WebVTT rounds to milliseconds within the cut, reserving at least 1 ms for
+each positive overlap. Events shorter than 1 ms are rejected. Zero matches
+produce empty text and a header-only VTT, reported as `0 cues`.
+
 ## Build & test
 
 Backend (from `backend/`, venv at `backend/.venv`):
@@ -111,7 +144,7 @@ Backend (from `backend/`, venv at `backend/.venv`):
 ```pwsh
 python -m venv .venv ; .venv\Scripts\Activate.ps1   # first time
 pip install -e .[dev]                               # first time
-python -m pytest                                    # 80 tests
+python -m pytest                                    # see VERIFICATION.md for suite counts
 ```
 
 Frontend (from `frontend/`):

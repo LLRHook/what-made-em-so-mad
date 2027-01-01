@@ -15,10 +15,12 @@ sections under each release/date heading.
 ### Verified
 
 ### Added
+- **FEAT-020:** Export selected activity events from saved diagnostics with `scripts/export_highlights.py`. Each cut gets a plain transcript and relative WebVTT subtitles, with source times and IDs in a shared manifest.
 
 ### Changed
 
 ### Fixed
+- **BUG-032:** Point backend test instructions to the current suite counts in `VERIFICATION.md`.
 - **BUG-025:** Vectorized `_pcm16_rms` (`numpy.frombuffer` fast path with zero-dependency `array("h")` + `math.sumprod` fallback), fixed `_audio_windows` subprocess stderr deadlock (`stderr=subprocess.DEVNULL`), added non-zero exit / wait-timeout logging with window counts, and ensured child termination on exception, timeout, and mid-decode cancellation (`backend/app/services/analysis.py`).
 - **BUG-031:** Eliminated duplicate full-VOD `ffmpeg` audio decode in `run_analysis_job` (caching only non-empty successful decodes), replaced $O(W \cdot (V + E + T))$ multimodal timeline fusion scans with time-sorted sweep-line matchers, added Neumaier-compensated $O(1)$ running centroids in `_face_clusters` + `executemany` bulk inserts, and indexed `evaluation._match_segments` with `start_seconds`/prefix-max `end_seconds` binary search for bounded-overlap workloads (`backend/app/services/analysis.py`, `backend/app/services/evaluation.py`).
 

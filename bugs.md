@@ -482,6 +482,15 @@ VAD / fusion services), `worker` (queued-job runner), `frontend` (React app),
 Entries below have been ticked off and copied as a one-liner into `CHANGELOG.md`.
 They are kept here so each `BUG-NNN` stays resolvable.
 
+### [BUG-032] Backend test counts in setup instructions are stale
+- [x] **Severity:** low
+- **Area:** docs
+- **File(s):** README.md, CLAUDE.md
+- **Observation:** Both commands still advertise 80 tests after the 20 scaling tests landed.
+- **Expected:** Setup instructions agree with the current Stage 2 baseline.
+- **Repro / Notes:** Run `python -m pytest --collect-only -q` from `backend/`.
+- **Fix:** Point both command examples to the Stage 2 baseline in VERIFICATION.md. Collection confirms 115 tests in 15 files.
+
 ### [BUG-025] `_pcm16_rms` per-sample Python loop; stderr-drain pattern can deadlock
 - [x] **Severity:** med
 - **Area:** analysis

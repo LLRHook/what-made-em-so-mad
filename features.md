@@ -429,4 +429,16 @@ Priority guide: crit / high / med / low.
 
 ## Shipped
 
-_None yet. Tracker starts as of 2026-06-11._
+### [FEAT-020] Export highlight transcripts and WebVTT from saved diagnostics
+- [x] **Priority:** med
+- **Area:** tooling, analysis
+- **File(s):** scripts/export_highlights.py, backend/app/services/highlights.py, backend/tests/test_highlights.py, README.md
+- **Why:** Reuse measured timeline events in an editor without sharing a diagnostics bundle.
+- **Approach:** List activity events, select IDs and clip saved transcript cues to each event on its own clock.
+- **Library / dependency notes:** Python standard library only.
+- **Acceptance criteria:**
+  - Export UTF-8 text, WebVTT and source metadata for one or more events.
+  - Preserve overlapping and repeated lines, guard boundaries and refuse overwrites.
+- **Test plan:** Exercise the CLI on fictional diagnostics and check exact text, timestamps and failure cases.
+- **Out of scope:** Media processing, transcription, UI and network access.
+- **Implementation:** The standalone exporter reads diagnostics, clips transcript intervals to selected events and writes a numbered pair per cut with a shared JSON manifest.

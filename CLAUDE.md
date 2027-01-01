@@ -23,7 +23,7 @@ Backend (run from `backend/`; venv at `backend/.venv`):
 ```pwsh
 python -m venv .venv ; .venv\Scripts\Activate.ps1   # first time
 pip install -e .[dev]                               # first time
-python -m pytest                                    # full suite (80 tests)
+python -m pytest                                    # full suite (counts in VERIFICATION.md)
 python -m pytest tests/test_clips_api.py            # one file
 python -m pytest tests/test_clips_api.py::test_name # one test
 python -m pytest --collect-only -q                  # enumerate without running

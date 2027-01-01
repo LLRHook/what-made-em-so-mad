@@ -117,9 +117,9 @@ ticking.
   ```powershell
   cd backend; .venv\Scripts\python.exe -m pytest
   ```
-  Expected: **100 passed** across **14 test files** (baseline 2026-06-11 +
-  2026-12-31 scaling suite: analysis, analysis_scaling, capabilities, clips,
-  database, evaluation, ffmpeg, ffprobe, hashing, migrations, system,
+  Expected: **115 passed** across **15 test files** (baseline 2026-06-11 +
+  2026-12-31 scaling and highlight suites: analysis, analysis_scaling, capabilities, clips,
+  database, evaluation, ffmpeg, ffprobe, hashing, highlights, migrations, system,
   thumbnails, videos, videos_project_list).
   Enumerate with `.venv\Scripts\python.exe -m pytest --collect-only -q`.
 - [ ] 2.2 Frontend unit/component tests:
@@ -138,7 +138,7 @@ ticking.
 - [ ] 2.4 Browser-level E2E: **no framework wired** — placeholder pending
   FEAT-006. Until then, § 3.4's manual UI walkthrough is the only UI gate.
 
-Total baseline: **backend 100 tests / 14 files; frontend 29 tests / 6 files.**
+Total baseline: **backend 115 tests / 15 files; frontend 29 tests / 6 files.**
 
 ## Stage 3 — Functional E2E walkthrough
 
@@ -358,7 +358,7 @@ provisioning via `deploy/install_remote.sh`.
 
 ## Appendix E — Smoke checklist (sub-15-minute version)
 
-- [ ] `backend: .venv\Scripts\python.exe -m pytest` → 100 passed
+- [ ] `backend: .venv\Scripts\python.exe -m pytest` → 115 passed
 - [ ] `frontend: npm run test` → 29 passed
 - [ ] `frontend: npm run typecheck` → exit 0
 - [ ] backend boots; `GET /api/health` → `{"status":"ok",...}`
