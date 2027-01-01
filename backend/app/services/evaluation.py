@@ -4,6 +4,7 @@ from bisect import bisect_left, bisect_right
 import json
 import uuid
 from importlib import resources
+from math import inf
 from pathlib import Path
 from typing import Any
 
@@ -165,6 +166,81 @@ def _score_segment_set(truth: list[dict[str, Any]], pred: list[dict[str, Any]]) 
     }
 
 
+def _can_index(segments: list[dict[str, Any]]) -> bool:
+    # A non-finite key breaks the ordering assumptions of binary search.
+    for item in segments:
+        duration = item["end_seconds"] - item["start_seconds"]
+        if not (0 < duration < inf):
+            return False
+    return True
+
+
+class _TruthIndex:
+    """Greedy one-to-one lookup for finite, positive-duration truth intervals."""
+
+    def __init__(self, truth: list[dict[str, Any]]) -> None:
+        self.truth = truth
+        # Equal spans always score the same. Pop the earliest unused index
+        # to keep duplicate identities without scoring every copy.
+        grouped: dict[tuple[float, float], list[int]] = {}
+        for index in reversed(range(len(truth))):
+            row = truth[index]
+            grouped.setdefault((row["start_seconds"], row["end_seconds"]), []).append(index)
+        self.spans = sorted(grouped)
+        self.copies = [grouped[span] for span in self.spans]
+        self.starts = [span[0] for span in self.spans]
+        self.prefix_end: list[float] = []
+        latest = -inf
+        for _, end in self.spans:
+            if end > latest:
+                latest = end
+            self.prefix_end.append(latest)
+
+    def take(self, prediction: dict[str, Any], min_iou: float) -> int | None:
+        start, end = prediction["start_seconds"], prediction["end_seconds"]
+        hi = bisect_left(self.starts, end)
+        lo = bisect_right(self.prefix_end, start, 0, hi)
+        if hi == lo:
+            return None
+        if hi == lo + 1:
+            # Common case for sparse labels, also handles identical repeats.
+            group = self.copies[lo]
+            if group:
+                score = _iou_seconds(self.truth[group[-1]], prediction)
+                if score > 0 and score >= min_iou:
+                    return group.pop()
+            return None
+
+        pivot = bisect_left(self.starts, start, lo, hi)
+        best: list[int] | None = None
+        cutoff = min_iou
+        # Search outward from the predicted start. On either side the best
+        # possible IoU never increases. Keep ties at the cutoff.
+        for side in (range(pivot - 1, lo - 1, -1), range(pivot, hi)):
+            for pos in side:
+                left, right = self.spans[pos]
+                if pos < pivot:
+                    # Earlier starts widen the union. No earlier interval
+                    # can extend past this prefix's latest end.
+                    overlap = min(end, self.prefix_end[pos]) - start
+                    union = end - left
+                else:
+                    # Later starts shrink the overlap. The full prediction
+                    # must fit inside the union.
+                    overlap = end - left
+                    union = end - start
+                if overlap / union < cutoff:
+                    break
+                group = self.copies[pos]
+                if not group or right <= start:
+                    continue
+                score = _iou_seconds(self.truth[group[-1]], prediction)
+                earlier_tie = score == cutoff and (best is None or group[-1] < best[-1])
+                if score > 0 and (score > cutoff or earlier_tie):
+                    cutoff, best = score, group
+        return best.pop() if best else None
+
+
 def _match_segments(
     truth: list[dict[str, Any]],
     pred: list[dict[str, Any]],
@@ -173,79 +249,45 @@ def _match_segments(
 ) -> tuple[list[tuple[dict[str, Any], dict[str, Any]]], list[float]]:
     if not truth or not pred:
         return [], []
-    available = set(range(len(truth)))
     matches: list[tuple[dict[str, Any], dict[str, Any]]] = []
     errors: list[float] = []
-    ordered_pred = sorted(pred, key=lambda item: item.get("confidence", 0.0), reverse=True)
+    index = _TruthIndex(truth) if _can_index(truth) and _can_index(pred) else None
+    available = {} if index else dict.fromkeys(range(len(truth)))
 
-    if min_iou <= 0.0:
-        for prediction in ordered_pred:
-            best_index = None
+    for prediction in sorted(pred, key=lambda item: item.get("confidence", 0.0), reverse=True):
+        if index is not None:
+            winner = index.take(prediction, min_iou)
+        else:
+            # Keep legacy min/max operand order on unusual imported fixtures.
+            winner = None
             best_iou = 0.0
-            for index in sorted(available):
-                score = _iou_seconds(truth[index], prediction)
-                if score > best_iou:
-                    best_iou = score
-                    best_index = index
-            if best_index is not None and best_iou >= min_iou:
-                actual = truth[best_index]
-                available.remove(best_index)
-                matches.append((actual, prediction))
-                errors.append(abs(actual["start_seconds"] - prediction["start_seconds"]))
-                errors.append(abs(actual["end_seconds"] - prediction["end_seconds"]))
-        return matches, errors
+            for i in available:
+                score = _iou_seconds(truth[i], prediction)
+                if score > best_iou and score >= min_iou:
+                    best_iou, winner = score, i
+            if winner is not None:
+                del available[winner]
 
-    # Index truth segments by start_seconds with a monotonic prefix-max end_seconds
-    # so each prediction only evaluates candidates that can have positive overlap
-    # (note: worst case remains O(|T|*|P|) if a single truth segment spans the entire recording).
-    indexed_truth = sorted(
-        ((item["start_seconds"], idx, item["end_seconds"]) for idx, item in enumerate(truth)),
-        key=lambda entry: (entry[0], entry[1]),
-    )
-    starts = [entry[0] for entry in indexed_truth]
-    sorted_indices = [entry[1] for entry in indexed_truth]
-    prefix_max_end: list[float] = []
-    running_max = float("-inf")
-    for _start, _idx, end in indexed_truth:
-        if end > running_max:
-            running_max = end
-        prefix_max_end.append(running_max)
-
-    for prediction in ordered_pred:
-        p_start = prediction["start_seconds"]
-        p_end = prediction["end_seconds"]
-        right = bisect_left(starts, p_end)
-        left = bisect_right(prefix_max_end, p_start, 0, right)
-        best_index: int | None = None
-        best_iou = 0.0
-        for pos in range(left, right):
-            orig_idx = sorted_indices[pos]
-            if orig_idx not in available:
-                continue
-            candidate = truth[orig_idx]
-            if candidate["end_seconds"] <= p_start:
-                continue
-            score = _iou_seconds(candidate, prediction)
-            if score > best_iou or (
-                score == best_iou and score > 0.0 and (best_index is None or orig_idx < best_index)
-            ):
-                best_iou = score
-                best_index = orig_idx
-        if best_index is not None and best_iou >= min_iou:
-            actual = truth[best_index]
-            available.remove(best_index)
+        if winner is not None:
+            actual = truth[winner]
             matches.append((actual, prediction))
             errors.append(abs(actual["start_seconds"] - prediction["start_seconds"]))
             errors.append(abs(actual["end_seconds"] - prediction["end_seconds"]))
+            if len(matches) == len(truth):
+                break
     return matches, errors
 
 
 def _iou_seconds(a: dict[str, Any], b: dict[str, Any]) -> float:
-    overlap = max(0.0, min(a["end_seconds"], b["end_seconds"]) - max(a["start_seconds"], b["start_seconds"]))
-    union = max(a["end_seconds"], b["end_seconds"]) - min(a["start_seconds"], b["start_seconds"])
+    a0, a1 = a["start_seconds"], a["end_seconds"]
+    b0, b1 = b["start_seconds"], b["end_seconds"]
+    # Use the first operand on ties and unordered comparisons, matching
+    # Python's min/max even for non-finite boundaries in old fixtures.
+    overlap = (b1 if b1 < a1 else a1) - (b0 if b0 > a0 else a0)
+    union = (b1 if b1 > a1 else a1) - (b0 if b0 < a0 else a0)
     if union <= 0:
         return 0.0
-    return overlap / union
+    return (overlap if overlap > 0 else 0.0) / union
 
 
 def _precision_at_top_k(truth: list[dict[str, Any]], pred: list[dict[str, Any]], *, label: str, k: int) -> float | None:

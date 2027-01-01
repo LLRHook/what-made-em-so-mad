@@ -772,6 +772,72 @@ def test_match_segments_indexed_matches_bruteforce_on_random_and_tie_traces() ->
             assert actual == expected
 
 
+def _evaluation_event(start: float, end: float, confidence: float = 1.0) -> dict[str, Any]:
+    return {"label": "talking", "start_seconds": start, "end_seconds": end, "confidence": confidence}
+
+
+def test_invalid_boundaries_cannot_hide_other_matches() -> None:
+    for bad in (math.nan, math.inf, -math.inf):
+        for field in ("start_seconds", "end_seconds", "confidence"):
+            for side in ("truth", "pred"):
+                truth = [_evaluation_event(0, 10), _evaluation_event(20, 30), _evaluation_event(0, 10)]
+                pred = [_evaluation_event(0, 10, 0.8), _evaluation_event(20, 30), _evaluation_event(0, 10, 0.9)]
+                rows = truth if side == "truth" else pred
+                rows[0][field] = bad
+                matches, errors = eval_mod._match_segments(truth, pred)
+                pairs, expected = _brute_force_match_segments(truth, pred)
+                assert [(id(a), id(b)) for a, b in matches] == [(id(a), id(b)) for a, b in pairs]
+                assert json.dumps(errors) == json.dumps(expected)
+
+
+def test_iou_keeps_original_operand_order() -> None:
+    from itertools import product
+
+    values = (-math.inf, -10.0, -0.0, 0.0, 0.1, 10.0, math.inf, math.nan)
+    for a0, a1, b0, b1 in product(values, repeat=4):
+        overlap = max(0.0, min(a1, b1) - max(a0, b0))
+        union = max(a1, b1) - min(a0, b0)
+        expected = 0.0 if union <= 0 else overlap / union
+        result = eval_mod._iou_seconds(_evaluation_event(a0, a1), _evaluation_event(b0, b1))
+        assert result == expected or (math.isnan(expected) and math.isnan(result))
+
+
+def test_matcher_tie_across_pivot_keeps_original_order_at_exact_threshold() -> None:
+    truth = [_evaluation_event(2, 6), _evaluation_event(0, 4), _evaluation_event(2, 6)]
+    pred = [_evaluation_event(1, 5, 0.5), _evaluation_event(1, 5), _evaluation_event(1, 5)]
+    matches, _ = eval_mod._match_segments(truth, pred, min_iou=3 / 5)
+    assert [id(a) for a, _ in matches] == list(map(id, truth))
+    assert [id(b) for _, b in matches] == [id(pred[1]), id(pred[2]), id(pred[0])]
+    assert eval_mod._match_segments(truth, pred, min_iou=math.nextafter(3 / 5, 1)) == ([], [])
+
+
+def test_spanning_and_repeated_matches_have_bounded_work(monkeypatch: pytest.MonkeyPatch) -> None:
+    count = 1_000
+    score = eval_mod._iou_seconds
+    checks = 0
+
+    def counted(a: dict[str, Any], b: dict[str, Any]) -> float:
+        nonlocal checks
+        checks += 1
+        return score(a, b)
+
+    monkeypatch.setattr(eval_mod, "_iou_seconds", counted)
+    truth = [_evaluation_event(-10, count * 3)]
+    truth.extend(_evaluation_event(i * 3, i * 3 + 2) for i in range(count))
+    pred = [_evaluation_event(i * 3 + 0.1, i * 3 + 2.1, i % 11) for i in range(count)]
+    pairs, _ = eval_mod._match_segments(truth, pred)
+    assert len(pairs) == count
+    assert all(item is not truth[0] for item, _ in pairs)
+    assert checks <= 2 * count
+
+    checks = 0
+    truth = [_evaluation_event(0, 10) for _ in range(count)]
+    pred = [_evaluation_event(1, 11) for _ in range(count + 25)]
+    pairs, _ = eval_mod._match_segments(truth, pred)
+    assert [id(item) for item, _ in pairs] == list(map(id, truth))
+    assert checks == count
+
+
 def test_match_segments_performs_bounded_iou_checks_on_long_trace(monkeypatch: pytest.MonkeyPatch) -> None:
     segment_count = 1000
     truth = [

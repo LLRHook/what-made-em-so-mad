@@ -470,6 +470,36 @@ VAD / fusion services), `worker` (queued-job runner), `frontend` (React app),
 Entries below have been ticked off and copied as a one-liner into `CHANGELOG.md`.
 They are kept here so each `BUG-NNN` stays resolvable.
 
+### [BUG-033] Invalid time boundaries hide independent evaluation matches
+- [x] **Severity:** med
+- **Area:** analysis, tests
+- **File(s):** backend/app/services/evaluation.py
+- **Observation:** A non-finite first start can break the ordering required by
+  binary search. A valid 20–30 second match disappears.
+- **Expected:** Preserve the original greedy order and the same matches for
+  all unaffected predictions, including when a fixture contains NaN.
+- **Repro / Notes:** Compare truth ranges (NaN, 10), (20, 30), (0, 10) with
+  predictions (0, 10), (20, 30), (0, 10) in confidence order 0.8, 1, 0.9.
+  The original matcher finds two pairs, the prefix index only one.
+- **Fix:** Use the ordered greedy scan for non-finite or invalid boundaries.
+  The indexed path retains the original comparison order on valid spans.
+
+### [BUG-034] One long event or repeated timestamps defeat evaluation pruning
+- [x] **Severity:** med
+- **Area:** analysis, tests
+- **File(s):** backend/app/services/evaluation.py
+- **Observation:** The prefix end of an early event that spans the recording
+  keeps every earlier index eligible. Repeated identical labels force the same
+  score calculation for each remaining copy.
+- **Expected:** Keep one-to-one greedy matching in confidence order and use
+  the original input index for ties. Bound work on sparse and repeated traces.
+- **Repro / Notes:** Add one full-length label before 4,000 two-second events
+  spaced three seconds apart. Also try 1,450 copies of one event.
+- **Fix:** Search both sides of the predicted start while the best possible
+  overlap can still meet the cutoff. Reuse one score for duplicate ranges,
+  keeping their original identities. Regressions cover ties at the exact
+  threshold, repeated timestamps and a full-length event.
+
 ### [BUG-028] Job time ties make the latest analysis and worker queue ambiguous
 - [x] **Severity:** low
 - **Area:** analysis, worker, tests
