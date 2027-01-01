@@ -19,7 +19,7 @@ from typing import Any, TypeVar
 from app import __version__
 from app.core.config import get_settings
 from app.core.errors import NotFoundError, ValidationFailedError
-from app.core.paths import video_identity_dir, video_masks_dir, video_roi_dir
+from app.core.paths import artifact_path, video_identity_dir, video_masks_dir, video_roi_dir
 from app.db.database import connection
 from app.domain.models import (
     ActivityEventResponse,
@@ -1013,9 +1013,9 @@ def _save_roi_preview(video: sqlite3.Row, *, candidate: StreamerCandidate, candi
         w = max(1, min(frame_w - x, int(bbox.get("width", frame_w))))
         h = max(1, min(frame_h - y, int(bbox.get("height", frame_h))))
         crop = frame[y : y + h, x : x + w]
-        out_dir = video_roi_dir(video["id"])
+        out_dir = artifact_path(video_roi_dir(video["id"]))
         out_dir.mkdir(parents=True, exist_ok=True)
-        out_path = out_dir / f"{candidate_id}.jpg"
+        out_path = artifact_path(out_dir / f"{candidate_id}.jpg")
         if cv2.imwrite(str(out_path), crop):
             return str(out_path)
     finally:
@@ -1213,14 +1213,14 @@ def _create_identity_artifacts(video: sqlite3.Row, bbox: dict[str, Any], time_se
     if crop is None or crop.size == 0:
         return IdentityArtifacts(face_crop_path=None, embedding_path=None, embedding=None)
 
-    out_dir = video_identity_dir(video["id"])
+    out_dir = artifact_path(video_identity_dir(video["id"]))
     out_dir.mkdir(parents=True, exist_ok=True)
-    crop_path = out_dir / f"{profile_id}.jpg"
+    crop_path = artifact_path(out_dir / f"{profile_id}.jpg")
     face_crop_path = str(crop_path) if cv2.imwrite(str(crop_path), crop) else None
     sface_embedding = _sface_embedding(cv2, crop)
     embedding = sface_embedding or _image_embedding(cv2, crop)
     embedding_kind = "opencv_sface" if sface_embedding is not None else "hsv_histogram"
-    embedding_path = out_dir / f"{profile_id}.embedding.json"
+    embedding_path = artifact_path(out_dir / f"{profile_id}.embedding.json")
     embedding_path.write_text(
         json.dumps(
             {
@@ -1360,9 +1360,8 @@ def _write_mask_artifact(
     if width <= 0 or height <= 0:
         return None
     artifact_id = uuid.uuid4().hex
-    out_dir = video_masks_dir(video_id, job_id)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / f"{artifact_id}.mask.json"
+    out_path = artifact_path(video_masks_dir(video_id, job_id) / f"{artifact_id}.mask.json")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "kind": "rectangular_mask",
         "version": 1,

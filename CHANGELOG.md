@@ -23,6 +23,8 @@ sections under each release/date heading.
 - **FEAT-021:** Updated the frontend to React 19.3.1, Vite 8.4.6, the React plugin 6.4.0 and Vitest 5.1.2. Use Node 24.15+ on the 24.x line.
 
 ### Fixed
+- **BUG-035:** Keep masks and diagnostics usable under deep Windows data folders.
+- **BUG-036:** Count each storage directory once and preserve per-video totals when a sibling disappears.
 - **BUG-033:** Preserve independent evaluation matches when a fixture contains a non-finite timestamp.
 - **BUG-034:** Skip candidates that cannot meet the overlap threshold and preserve the input order of identical events.
 - **BUG-028:** Resolve analysis jobs created in the same second consistently. Workers claim the first queued job and the timeline shows the latest one.

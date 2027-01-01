@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timezone
 from typing import Any
 
-from app.core.paths import video_diagnostics_dir
+from app.core.paths import artifact_path, video_diagnostics_dir
 from app.domain.models import (
     ActivityEventResponse,
     DiagnosticsExportResponse,
@@ -61,8 +61,8 @@ def export_diagnostics_bundle(video_id: str) -> DiagnosticsExportResponse:
     created_at = _now_iso()
     safe_timestamp = created_at.replace(":", "").replace("-", "")
     out_dir = video_diagnostics_dir(video_id)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / f"{diagnostics.timeline.job.id}-{safe_timestamp}.diagnostics.json"
+    out_path = artifact_path(out_dir / f"{diagnostics.timeline.job.id}-{safe_timestamp}.diagnostics.json")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     bundle = diagnostics.model_dump(mode="json")
     bundle["export"] = {
         "created_at": created_at,

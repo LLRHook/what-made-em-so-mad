@@ -470,6 +470,37 @@ VAD / fusion services), `worker` (queued-job runner), `frontend` (React app),
 Entries below have been ticked off and copied as a one-liner into `CHANGELOG.md`.
 They are kept here so each `BUG-NNN` stays resolvable.
 
+### [BUG-035] A deep Windows data folder aborts analysis before audio decoding
+- [x] **Severity:** high
+- **Area:** analysis, tests
+- **File(s):** backend/app/core/paths.py, backend/app/services/{analysis,diagnostics,storage,videos}.py
+- **Observation:** When the generated mask filename exceeded the Windows
+  path limit, analysis failed with a file-not-found error. Four audio tests
+  failed before their first decode in a deeply nested test directory.
+  The diagnostics export hit the same limit after those writes succeeded.
+- **Expected:** The same job should succeed under a short or deep local root.
+  The saved reference must be readable and normal artifact cleanup must work.
+- **Repro / Notes:** Use a data root longer than 155 characters with ordinary
+  32-character video, job and artifact IDs.
+- **Fix:** Use extended paths for long Windows mask, preview, identity and
+  diagnostics names and when traversing their trees. Tests read, inventory
+  and remove a generated mask at a path longer than 260 characters.
+
+### [BUG-036] Storage reporting walks each thumbnail directory three times
+- [x] **Severity:** med
+- **Area:** analysis, tests
+- **File(s):** backend/app/services/storage.py
+- **Observation:** Each report separately totals all videos, each individual
+  video and each thumbnail subtree. A 20-video fixture took 406 directory
+  visits for 103 directories.
+- **Expected:** Count all owned files once, including files without a database
+  row in the overall totals. Preserve the per-video and thumbnail breakdowns.
+- **Repro / Notes:** Count directory enumerations in a fixture containing
+  thumbnails, masks, clips, orphan files and a missing video folder.
+- **Fix:** Walk each managed tree once and attribute byte counts to the
+  matching video and thumbnail folder. Skip links and junctions, and
+  tolerate files disappearing during a scan.
+
 ### [BUG-033] Invalid time boundaries hide independent evaluation matches
 - [x] **Severity:** med
 - **Area:** analysis, tests
