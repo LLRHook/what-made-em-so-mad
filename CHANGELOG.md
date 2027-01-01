@@ -19,10 +19,12 @@ sections under each release/date heading.
 - **FEAT-020:** Export selected activity events from saved diagnostics with `scripts/export_highlights.py`. Each cut gets a plain transcript and relative WebVTT subtitles, with source times and IDs in a shared manifest.
 
 ### Changed
+- **FEAT-024:** Move declarative routes to React Router 8.5.5 and type-check the editor with TypeScript 7.1.2.
 - **FEAT-022:** Timeline downloads fetch only the transcript cues overlapping the displayed highlight. The API rejects stale selections without reading all diagnostics.
 - **FEAT-021:** Updated the frontend to React 19.3.1, Vite 8.4.6, the React plugin 6.4.0 and Vitest 5.1.2. Use Node 24.15+ on the 24.x line.
 
 ### Fixed
+- **BUG-030:** Keep HTTPX2 and pytest 9 in the backend development extra, remove the unused asyncio plugin and document the OpenCV range.
 - **BUG-035:** Keep masks and diagnostics usable under deep Windows data folders.
 - **BUG-036:** Count each storage directory once and preserve per-video totals when a sibling disappears.
 - **BUG-033:** Preserve independent evaluation matches when a fixture contains a non-finite timestamp.

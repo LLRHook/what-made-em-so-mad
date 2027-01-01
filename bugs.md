@@ -450,8 +450,15 @@ VAD / fusion services), `worker` (queued-job runner), `frontend` (React app),
 - **Repro / Notes:** PLAN P4-3.
 - **Status:** open
 
+---
+
+## Migrated to changelog
+
+Entries below have been ticked off and copied as a one-liner into `CHANGELOG.md`.
+They are kept here so each `BUG-NNN` stays resolvable.
+
 ### [BUG-030] Doc/dependency drift: httpx classification, opencv floor, unused pytest-asyncio
-- [ ] **Severity:** low
+- [x] **Severity:** low
 - **Area:** docs, tooling
 - **File(s):** backend/pyproject.toml, docs/
 - **Observation:** `httpx` is used as a test dependency but declared a runtime
@@ -461,14 +468,10 @@ VAD / fusion services), `worker` (queued-job runner), `frontend` (React app),
   use and the version floors are justified. (The review's "README omits deploy/"
   note is already stale — the layout lists `deploy/`.)
 - **Repro / Notes:** PLAN P4-4.
-- **Status:** open
-
----
-
-## Migrated to changelog
-
-Entries below have been ticked off and copied as a one-liner into `CHANGELOG.md`.
-They are kept here so each `BUG-NNN` stays resolvable.
+- **Fix:** Run the synchronous suite with pytest 9, Starlette and HTTPX2
+  in the development extra. The packaged app no longer directly requires
+  an HTTP test client. Verified OpenCV 4.13.0.90 on Python 3.12 and recorded
+  why the detector still needs the 4.x wheel.
 
 ### [BUG-035] A deep Windows data folder aborts analysis before audio decoding
 - [x] **Severity:** high

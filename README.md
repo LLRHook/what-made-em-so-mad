@@ -58,7 +58,7 @@ Still planned or model-dependent (tracked in [features.md](features.md)):
 | Analysis | OpenCV (headless), optional faster-whisper / SFace / YuNet assets |
 | Media tooling | ffmpeg + ffprobe (subprocess), optional yt-dlp |
 | Worker | `scripts/run_worker.py` (same venv, SQLite job claim) |
-| Frontend | React 19.3.1, TypeScript 5, Vite 8.4.6, react-router 6 |
+| Frontend | React 19.3.1, TypeScript 7.1.2, Vite 8.4.6, React Router 8.5.5 |
 | Tests | pytest + pytest-asyncio (backend), Vitest + Testing Library (frontend) |
 | Deploy | systemd + Caddy or nginx on a VPS (`deploy/`) |
 

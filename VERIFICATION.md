@@ -58,7 +58,7 @@ ffmpeg-dependent import/export walkthrough (§ 3.3).
   ```
 - [ ] 0.2 Backend venv exists and has dev deps:
   ```powershell
-  backend\.venv\Scripts\python.exe -m pytest --version   # expect pytest 8.x
+  backend\.venv\Scripts\python.exe -m pytest --version   # expect pytest 9.x
   ```
   If missing: `python -m venv backend\.venv`, activate, then
   `pip install -e backend[dev]`.

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router";
 import { ApiCallError, api } from "../api/client";
 import type { ClipResponse, TimelineResponse, VideoSummary } from "../api/types";
 import { ClipRangeForm, type ClipFormValues } from "../components/ClipRangeForm";

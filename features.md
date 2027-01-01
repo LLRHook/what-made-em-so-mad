@@ -40,6 +40,22 @@ Priority guide: crit / high / med / low.
 
 ## Open
 
+### [FEAT-023] Set a clip boundary from the player
+- [ ] **Priority:** med
+- **Area:** frontend
+- **File(s):** frontend/src/components/ClipRangeForm.tsx, frontend/src/routes/TimelineEditorPage.tsx
+- **Why:** An editor should be able to mark the beginning and end without
+  copying a timestamp by hand or losing a carefully chosen start during playback.
+- **Approach:** Read the current position on an explicit button press.
+  Preserve the other fields and offer a quick return to each marker.
+- **Library / dependency notes:** Use the existing video element.
+- **Acceptance criteria:** Both positions are editable to millisecond precision.
+  A mark never exports media. Playback leaves all existing fields alone.
+- **Test plan:** Check keyboard operation, seek, validation, busy state and
+  submission in the component suite. Exercise the editor with synthetic media.
+- **Out of scope:** A new rendering backend.
+- **Status:** in-progress
+
 ### [FEAT-001] Worker hardening and stale-job recovery
 - [ ] **Priority:** high
 - **Area:** worker, db, api
@@ -389,7 +405,7 @@ Priority guide: crit / high / med / low.
     instrumentation or a memoization test).
 - **Test plan:** a render-count component test around the playhead.
 - **Out of scope:** broader timeline virtualization.
-- **Status:** open
+- **Status:** in-progress
 
 ### [FEAT-018] Consolidate duplicate `sha256_file` onto `services/hashing.py`
 - [ ] **Priority:** low
@@ -428,6 +444,25 @@ Priority guide: crit / high / med / low.
 ---
 
 ## Shipped
+
+### [FEAT-024] Bring the editor up to date with React Router and TypeScript
+- [x] **Priority:** med
+- **Area:** frontend, tooling
+- **File(s):** frontend/package*.json, frontend/src, README.md
+- **Why:** Keep the local editor on supported tooling while preserving
+  bookmarks to projects and individual timelines.
+- **Approach:** Migrate the declarative routes through v7 and v8. Verify
+  the native TypeScript compiler with the existing Vite build.
+- **Library / dependency notes:** Use the router's own React package.
+- **Acceptance criteria:** A clean install builds the SPA. Opening a timeline,
+  navigating and using Back retain the expected route and selected project.
+- **Test plan:** Run the component suite at each router version, then verify
+  the production bundle with synthetic project responses in three browsers.
+- **Out of scope:** Server-side rendering or new route URLs.
+- **Implementation:** Replaced the DOM compatibility package with the
+  declarative React Router 8.5.5 API. Both the 7.18.8 and 8.5.5 builds ran
+  37 tests with TypeScript 7.1.2. Verified the timeline deep link, Projects
+  navigation and Back with Chromium, WebKit and Firefox.
 
 ### [FEAT-022] Load just the transcript for a selected highlight
 - [x] **Priority:** high
